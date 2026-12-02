@@ -19,6 +19,7 @@
 #include "LandscapeEdit.h"
 #include "LandscapeEditLayer.h"
 #include "LandscapeInfo.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Misc/FileHelper.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonSerializer.h"
@@ -41,13 +42,24 @@ namespace
 		return ToJson(O);
 	}
 
+	// CLAUDE-NOTE (2026-12-02): UE 5.9 deprecates ALandscape::HasLayersContent() because every landscape
+	// uses edit layers there; treat it as always true on 5.9+ and keep the real check for 5.6-5.8.
+	bool HasEditLayers(const ALandscape* Landscape)
+	{
+#if UE_VERSION_OLDER_THAN(5, 9, 0)
+		return Landscape->HasLayersContent();
+#else
+		return true;
+#endif
+	}
+
 	// Resolves the target edit layer. Empty name = layer 0 (the base layer). Leaves OutGuid invalid
 	// for landscapes without edit layers, where FLandscapeEditDataInterface writes the heightmap itself.
 	bool ResolveLayer(ALandscape* Landscape, const FString& LayerName, FGuid& OutGuid, FString& OutName, FString& OutError)
 	{
 		OutGuid.Invalidate();
 		OutName = TEXT("(no edit layers)");
-		if (!Landscape->HasLayersContent())
+		if (!HasEditLayers(Landscape))
 		{
 			return true;
 		}
@@ -72,7 +84,7 @@ namespace
 	FString LayerList(ALandscape* Landscape)
 	{
 		TArray<FString> Names;
-		if (Landscape->HasLayersContent())
+		if (HasEditLayers(Landscape))
 		{
 			for (const ULandscapeEditLayerBase* L : Landscape->GetEditLayersConst())
 			{
