@@ -367,6 +367,12 @@ but establish *facing* numerically first, because a grey mannequin at 6 m is gen
 
 On any new engine version, run `selfcheck("/Game/Previz/_check")` first and record drift here.
 
+**UE 5.9 Preview (CL 60738873), 2026-12-02:** `selfcheck()` green in MyLab_5_9_Preview, unchanged lib. New
+deprecation warnings only, all calls still work: `ControlRigBlueprint.get_control_rig_class` (→
+`GetControlRigAssetReference`), `ControlRigSequencerEditorLibrary.find_or_create_control_rig_track` (→
+`FindOrCreateControlRigTrackFromReference`), `LevelSequenceEditorBlueprintLibrary.set_current_time` (→ the
+`FMovieSceneSequencePlaybackParams` overload). 5.9 Preview ships no templates; copy Mannequins from a 5.8 project.
+
 ## References
 
 - `references/builds.md` — scene builds done with the MCP tools only (calls, readbacks, what the eyes caught).

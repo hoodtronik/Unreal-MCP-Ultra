@@ -5,8 +5,8 @@
      Put project rules here, not in an agent-specific file. -->
 
 A UE5 editor plugin that exposes ~240 MCP tools for inspecting and modifying Blueprints, materials,
-Anim Blueprints, levels and Sequencer. Targets **UE 5.6.1**, also builds and runs on **UE 5.8.3**
-from the same tree.
+Anim Blueprints, levels and Sequencer. Targets **UE 5.6.1**, also builds and runs on **UE 5.8.3** and
+**UE 5.9 Preview** from the same tree (version gates, no fork).
 
 ## CLAUDE-NOTE convention — source of truth
 
@@ -116,6 +116,11 @@ templates ignore setter functions (write properties); keep test content in /Game
 
 The plugin targets **UE 5.6.1**; the prebuilt binaries are 5.6/Win64. UE 5.8.3 is also built and
 verified from the same tree.
+
+> **CLAUDE-NOTE (2026-12-02): UE 5.9 Preview** (CL 60738873) builds from the same tree with one gate
+> (`ALandscape::HasLayersContent`, deprecated from 5.8). Headless suite 808 passed / 72 skipped / 0 failed on 5.9;
+> live in MyLab_5_9_Preview: 9847 bind, `vision_mode` frames, previz `selfcheck()`, and the `epic_*` bridge
+> (112 Epic toolsets) all pass. Build host: `F:\.bpmcp-build-59\BuildHost59`. Stay one tree: do not fork per engine.
 
 This used to be documented as "5.4+", which was aspirational rather than verified — nothing in the
 repo has been built against 5.4 or 5.5 in a long time, and some engine APIs the plugin uses do not
