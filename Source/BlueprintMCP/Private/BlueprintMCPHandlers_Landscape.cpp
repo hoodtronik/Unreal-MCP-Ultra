@@ -42,11 +42,11 @@ namespace
 		return ToJson(O);
 	}
 
-	// CLAUDE-NOTE (2026-12-02): UE 5.9 deprecates ALandscape::HasLayersContent() because every landscape
-	// uses edit layers there; treat it as always true on 5.9+ and keep the real check for 5.6-5.8.
+	// CLAUDE-NOTE (2026-12-02): UE 5.8 and 5.9 deprecate ALandscape::HasLayersContent() because every landscape
+	// uses edit layers there; treat it as always true on 5.8+ and keep the real check for 5.6/5.7.
 	bool HasEditLayers(const ALandscape* Landscape)
 	{
-#if UE_VERSION_OLDER_THAN(5, 9, 0)
+#if UE_VERSION_OLDER_THAN(5, 8, 0)
 		return Landscape->HasLayersContent();
 #else
 		return true;
