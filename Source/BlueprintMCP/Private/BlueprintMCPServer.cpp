@@ -548,14 +548,50 @@ bool FBlueprintMCPServer::Start(int32 InPort, bool bEditorMode)
 	ARM.Get().GetAssetsByClass(UMaterialFunction::StaticClass()->GetClassPathName(), AllMaterialFunctionAssets, false);
 	UE_LOG(LogTemp, Display, TEXT("BlueprintMCP: Found %d Material Function assets."), AllMaterialFunctionAssets.Num());
 
+	// CLAUDE-NOTE: probe the port BEFORE binding routes or starting listeners. The old check (connect to
+	// 127.0.0.1:Port after StartAllListeners) passes whenever ANY process listens there — e.g. a second
+	// editor started while a frozen first one still held 9847 logged "Server listening" without ever
+	// serving, and the subsystem's retry never ran (2026-12-03, MyLab_5_6). A plain bind is exclusive
+	// on 127.0.0.1 (the engine listener does not set SO_REUSEADDR by default), so it tells us the truth.
+	if (!IsPortFree(Port))
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("BlueprintMCP: port %d is already in use by another process (often another Unreal editor, or one that is frozen or still closing). MCP server NOT started."),
+			Port);
+		return false;
+	}
+
 	// Start HTTP server
 	FHttpServerModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpServerModule>("HTTPServer");
-	TSharedPtr<IHttpRouter> Router = HttpModule.GetHttpRouter(Port);
-	if (!Router.IsValid())
+	HttpRouter = HttpModule.GetHttpRouter(Port);
+	if (!HttpRouter.IsValid())
 	{
 		UE_LOG(LogTemp, Error, TEXT("BlueprintMCP: Failed to create HTTP router on port %d"), Port);
 		return false;
 	}
+
+	// Same name and call shape as IHttpRouter, so every `Router->BindRoute(...)` below records its
+	// handle without touching the call sites (see the RouteHandles note in the header).
+	struct FTrackingRouter
+	{
+		FBlueprintMCPServer* Owner;
+		FHttpRouteHandle BindRoute(const FHttpPath& HttpPath, const EHttpServerRequestVerbs& HttpVerbs, const FHttpRequestHandler& Handler)
+		{
+			FHttpRouteHandle Handle = Owner->HttpRouter->BindRoute(HttpPath, HttpVerbs, Handler);
+			if (Handle.IsValid())
+			{
+				Owner->RouteHandles.Add(Handle);
+			}
+			else
+			{
+				++Owner->DuplicateRouteCount;
+				UE_LOG(LogTemp, Error, TEXT("BlueprintMCP: route %s was already bound (stale handler from an earlier server instance)."), *HttpPath.GetPath());
+			}
+			return Handle;
+		}
+	};
+	TSharedPtr<FTrackingRouter> Router = MakeShared<FTrackingRouter>(FTrackingRouter{ this });
+	DuplicateRouteCount = 0;
 
 	// Lambda that creates a queued handler — dispatches work to main thread
 	auto QueuedHandler = [this](const FString& Endpoint)
@@ -1199,9 +1235,18 @@ bool FBlueprintMCPServer::Start(int32 InPort, bool bEditorMode)
 	// Register TMap dispatch handlers
 	RegisterHandlers();
 
+	if (DuplicateRouteCount > 0)
+	{
+		// Requests on those paths would reach a deleted server: refuse to start rather than crash later.
+		UE_LOG(LogTemp, Error, TEXT("BlueprintMCP: %d route(s) were already bound; MCP server NOT started. Restart the editor."), DuplicateRouteCount);
+		UnbindAllRoutes();
+		return false;
+	}
+
 	HttpModule.StartAllListeners();
 
-	// Verify the listener actually bound by attempting a TCP connection
+	// Verify our listener now accepts connections. The port was free a moment ago (IsPortFree above),
+	// so a successful connect here means our listener, not someone else's.
 	bool bListenerReady = false;
 	for (int32 Attempt = 0; Attempt < 5; ++Attempt)
 	{
@@ -1230,6 +1275,7 @@ bool FBlueprintMCPServer::Start(int32 InPort, bool bEditorMode)
 	{
 		UE_LOG(LogTemp, Error, TEXT("BlueprintMCP: Failed to bind HTTP listener on port %d. Port may be in use."), Port);
 		HttpModule.StopAllListeners();
+		UnbindAllRoutes();
 		return false;
 	}
 
@@ -1238,8 +1284,44 @@ bool FBlueprintMCPServer::Start(int32 InPort, bool bEditorMode)
 	return true;
 }
 
+bool FBlueprintMCPServer::IsPortFree(int32 InPort)
+{
+	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	FSocket* Probe = SocketSubsystem ? SocketSubsystem->CreateSocket(NAME_Stream, TEXT("BlueprintMCP port probe"), false) : nullptr;
+	if (!Probe)
+	{
+		return true; // cannot tell; let the listener try and the connect check judge
+	}
+	TSharedRef<FInternetAddr> Addr = SocketSubsystem->CreateInternetAddr();
+	bool bIsValid = false;
+	Addr->SetIp(TEXT("127.0.0.1"), bIsValid);
+	Addr->SetPort(InPort);
+	const bool bBound = Probe->Bind(*Addr);
+	Probe->Close();
+	SocketSubsystem->DestroySocket(Probe);
+	return bBound;
+}
+
+void FBlueprintMCPServer::UnbindAllRoutes()
+{
+	if (HttpRouter.IsValid())
+	{
+		for (const FHttpRouteHandle& Handle : RouteHandles)
+		{
+			if (Handle.IsValid())
+			{
+				HttpRouter->UnbindRoute(Handle);
+			}
+		}
+	}
+	RouteHandles.Reset();
+	HttpRouter.Reset();
+}
+
 void FBlueprintMCPServer::Stop()
 {
+	// Unbind even if not running: a half-started server may still own routes.
+	UnbindAllRoutes();
 	if (!bRunning) return;
 
 	FHttpServerModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpServerModule>("HTTPServer");
