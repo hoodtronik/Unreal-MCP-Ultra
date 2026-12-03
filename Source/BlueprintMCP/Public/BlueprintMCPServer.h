@@ -236,6 +236,18 @@ private:
 	bool bRunning = false;
 	bool bIsEditor = false;
 
+	// CLAUDE-NOTE: every route handler captures `this`, and the engine's HTTP router outlives this
+	// object. Handles are tracked so Stop() and a failed Start() can unbind them; otherwise, after a
+	// bind retry or BlueprintMCP.Restart, the router keeps calling a deleted server (BindRoute returns
+	// null for an already-bound path, so the new server's handlers never replace the old ones).
+	TSharedPtr<class IHttpRouter> HttpRouter;
+	TArray<TSharedPtr<const struct FHttpRouteHandleInternal>> RouteHandles;
+	int32 DuplicateRouteCount = 0;
+	void UnbindAllRoutes();
+
+	/** True if nothing else holds 127.0.0.1:InPort (a plain bind succeeds). */
+	static bool IsPortFree(int32 InPort);
+
 	// ----- Request handlers (read-only) -----
 	FString HandleList(const TMap<FString, FString>& Params);
 	FString HandleGetBlueprint(const TMap<FString, FString>& Params);

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import * as net from "node:net";
 import { spawn, type ChildProcess } from "node:child_process";
 
 // --- Constants ---
@@ -152,6 +153,23 @@ export async function getUEHealth(): Promise<{ status: string; mode: string; blu
   }
 }
 
+/**
+ * True if anything accepts a TCP connection on UE_PORT.
+ * CLAUDE-NOTE: /api/health failing does not mean nothing is there. An editor that is loading,
+ * compiling shaders or frozen keeps the socket open but answers late or never, and another
+ * process may hold the port. ensureUE uses this to report those cases instead of spawning a
+ * commandlet that cannot bind (which used to surface as a misleading "No .uproject" error).
+ */
+export function isPortListening(port: number = UE_PORT, timeoutMs: number = 1000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host: "127.0.0.1", port });
+    const done = (result: boolean) => { sock.destroy(); resolve(result); };
+    sock.setTimeout(timeoutMs, () => done(false));
+    sock.once("connect", () => done(true));
+    sock.once("error", () => done(false));
+  });
+}
+
 export async function isUEHealthy(): Promise<boolean> {
   return (await getUEHealth()) !== null;
 }
@@ -175,7 +193,7 @@ export async function spawnAndWait(): Promise<string | null> {
 
   const uproject = findUProject();
   if (!uproject) {
-    return `No .uproject file found in ${UE_PROJECT_DIR}`;
+    return `No Unreal editor with BlueprintMCP is answering on port ${UE_PORT}, and no .uproject was found in ${UE_PROJECT_DIR} to start a headless one. Open the project in the editor, or set UE_PROJECT_DIR to the project folder.`;
   }
 
   const logPath = path.join(UE_PROJECT_DIR, "Saved", "Logs", "BlueprintMCP_server.log");
@@ -236,6 +254,14 @@ export async function ensureUE(): Promise<string | null> {
   // If another call is already starting the server, wait on the same promise
   if (state.startupPromise) {
     return state.startupPromise;
+  }
+
+  // Something we did not spawn holds the port but does not answer: a busy or frozen editor, or
+  // another program. A commandlet could not bind there either, so say so instead of spawning.
+  if (!state.ueProcess && await isPortListening()) {
+    return `Something is listening on port ${UE_PORT} but /api/health did not answer within 2 s. ` +
+      `Most likely the Unreal editor is busy (loading a map, compiling shaders, saving) or frozen; ` +
+      `retry in a moment. If no editor is open, another process holds the port.`;
   }
 
   // Kill stuck process if any
