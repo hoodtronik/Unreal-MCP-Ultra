@@ -2348,6 +2348,12 @@ FString FBlueprintMCPServer::HandleSetBlueprintDefault(const FString& Body)
 		return MakeErrorJson(TEXT("Failed to set property value"));
 	}
 
+	// CLAUDE-NOTE: read everything we report from Prop BEFORE compiling. Compiling regenerates the
+	// class and frees its FProperty objects, so Prop dangles afterwards; reading Prop->GetCPPType()
+	// after the save crashed the editor (EXCEPTION_ACCESS_VIOLATION) once the value was already saved.
+	const FString PropertyCPPType = Prop->GetCPPType();
+	Prop = nullptr;
+
 	// Mark modified and save
 	CDO->MarkPackageDirty();
 	BP->Modify();
@@ -2364,7 +2370,7 @@ FString FBlueprintMCPServer::HandleSetBlueprintDefault(const FString& Body)
 	Result->SetStringField(TEXT("property"), PropertyName);
 	Result->SetStringField(TEXT("oldValue"), OldValue);
 	Result->SetStringField(TEXT("newValue"), ActualNewValue);
-	Result->SetStringField(TEXT("propertyType"), Prop->GetCPPType());
+	Result->SetStringField(TEXT("propertyType"), PropertyCPPType);
 	Result->SetBoolField(TEXT("saved"), bSaved);
 	return JsonToString(Result);
 }
