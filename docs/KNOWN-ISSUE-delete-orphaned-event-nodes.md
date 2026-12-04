@@ -17,6 +17,15 @@ No workaround exists through the bridge: `delete_node` refuses; the python route
 so the found node object exposes no deletion method). Only manual deletion in the Blueprint
 editor works.
 
+<!-- CLAUDE-NOTE (2026-12-04): python workaround found; it contradicts "no workaround" above. -->
+**Update 2026-12-04: a python workaround exists for unwired events.** Replacing five CustomEvent
+nodes on BP_StadiumCrowdControl (MyLab_5_6), `delete_node` refused each one. This worked instead:
+disconnect every pin of the event (`disconnect_pin`), then
+`unreal.BlueprintEditorLibrary.remove_unused_nodes(bp)` and compile + save. Caveat:
+`remove_unused_nodes` deletes **every** unconnected node in the Blueprint, not just the target, so
+snapshot the graph first (`snapshot_graph`) and check the result. It probably also clears an
+orphaned component-bound event once its pins are disconnected, but that case was not retested.
+
 **Real cost.** A fully automated "derivative BP" pipeline needs one human click at the end,
 and any agent task of the form "remove plugin X from this Blueprint" cannot complete.
 
