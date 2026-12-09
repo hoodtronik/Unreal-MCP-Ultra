@@ -77,6 +77,14 @@ Python-backed (no DLL rebuild), same on 5.6 and 5.8; they need a full editor, no
 Check out an asset AND everything that uses it before moving it: Unreal otherwise opens a blocking dialog, so
 asset_ops refuses. Regression test: `Tools/test/manual/stagepack-e2e.mjs`, on a throwaway project only.
 
+## Blueprint graphs as text
+
+Reach for `read_graph_text` / `write_graph_text` before `add_node`, `connect_pins` or `build_graph`: one line per
+node, the whole graph in one call, on 5.6 and 5.8 alike. Writing is all or nothing: it is compiled, and on any problem
+undone and reported by line. `dryRun` does the same and always undoes. Variables and functions must exist first
+(`add_variable`, `create_graph`). Use `mode: "replace"` only with text that was read with its `#ids`.
+Not creatable from text (they can be wired and kept): timelines, collapsed graphs, anim nodes, Add Component.
+
 ## Using the MCP server
 
 - **Connecting a client:** see `docs/mcp-clients.md` (Claude Code, Claude Desktop, Cursor,
@@ -103,7 +111,7 @@ asset_ops refuses. Regression test: `Tools/test/manual/stagepack-e2e.mjs`, on a 
 >   `run_python`, `snapshot_graph`/`diff_graph`/`restore_graph`, material expression editing, `vision_mode`,
 >   headless/commandlet runs, and **everything on 5.6** (Epic's is 5.8-only).
 > - **Epic's server:** breadth — GAS, StateTree, UMG, physics, textures/meshes, project tooling, plugin
->   scaffolding + Live Coding, and Blueprint graph authoring through `write_graph_dsl`/`read_graph_dsl`.
+>   scaffolding + Live Coding. (For Blueprint graphs, `read_graph_text`/`write_graph_text` here do the job of its `*_graph_dsl`.)
 >   Address tools by dotted class path via `call_tool`; `describe_toolset` on a big set overflows — grep the
 >   saved result. Its image tools return base64 JSON; use `vision_mode` here for eyes.
 > Setup for a new 5.8 project: `blueprintmcp-install` skill, Step 6.

@@ -1378,6 +1378,36 @@ FString FBlueprintMCPServer::HandleDeleteNode(const FString& Body)
 	return JsonToString(Result);
 }
 
+// Which node class a call to this function needs. Shared with write_graph_text (BlueprintMCPHandlers_GraphText.cpp).
+UClass* BlueprintMCPCallNodeClass(const UFunction* Function)
+{
+	// CLAUDE-NOTE: root cause of docs/KNOWN-ISSUE-wildcard-pins.md — the editor palette spawns
+	// specialized UK2Node_CallFunction SUBCLASSES based on function metadata (mirrors
+	// UBlueprintFunctionNodeSpawner::Create). A plain UK2Node_CallFunction carries no wildcard
+	// propagation logic, so Array_Get/Array_Length TargetArray pins created here stayed
+	// PC_Wildcard forever; the schema's post-connect notify chain was never the problem.
+	// UK2Node_PromotableOperator is deliberately not mirrored — it is feature-flag-gated
+	// (TypePromoDebug::IsTypePromoEnabled), off by default in 5.6.
+	if (Function->HasMetaData(FBlueprintMetadata::MD_CommutativeAssociativeBinaryOperator)
+		&& Function->HasAllFunctionFlags(FUNC_BlueprintPure))
+	{
+		return UK2Node_CommutativeAssociativeBinaryOperator::StaticClass();
+	}
+	if (Function->HasMetaData(FBlueprintMetadata::MD_MaterialParameterCollectionFunction))
+	{
+		return UK2Node_CallMaterialParameterCollectionFunction::StaticClass();
+	}
+	if (Function->HasMetaData(FBlueprintMetadata::MD_DataTablePin))
+	{
+		return UK2Node_CallDataTableFunction::StaticClass();
+	}
+	if (Function->HasMetaData(FBlueprintMetadata::MD_ArrayParam))
+	{
+		return UK2Node_CallArrayFunction::StaticClass();
+	}
+	return UK2Node_CallFunction::StaticClass();
+}
+
 // ============================================================
 // HandleAddNode — create a new node in a blueprint graph
 // ============================================================
@@ -1548,31 +1578,7 @@ FString FBlueprintMCPServer::HandleAddNode(const FString& Body)
 				*FunctionName, ClassName.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" in class '%s'"), *ClassName)));
 		}
 
-		// CLAUDE-NOTE: root cause of docs/KNOWN-ISSUE-wildcard-pins.md — the editor palette spawns
-		// specialized UK2Node_CallFunction SUBCLASSES based on function metadata (mirrors
-		// UBlueprintFunctionNodeSpawner::Create). A plain UK2Node_CallFunction carries no wildcard
-		// propagation logic, so Array_Get/Array_Length TargetArray pins created here stayed
-		// PC_Wildcard forever; the schema's post-connect notify chain was never the problem.
-		// UK2Node_PromotableOperator is deliberately not mirrored — it is feature-flag-gated
-		// (TypePromoDebug::IsTypePromoEnabled), off by default in 5.6.
-		UClass* CallNodeClass = UK2Node_CallFunction::StaticClass();
-		if (TargetFunc->HasMetaData(FBlueprintMetadata::MD_CommutativeAssociativeBinaryOperator)
-			&& TargetFunc->HasAllFunctionFlags(FUNC_BlueprintPure))
-		{
-			CallNodeClass = UK2Node_CommutativeAssociativeBinaryOperator::StaticClass();
-		}
-		else if (TargetFunc->HasMetaData(FBlueprintMetadata::MD_MaterialParameterCollectionFunction))
-		{
-			CallNodeClass = UK2Node_CallMaterialParameterCollectionFunction::StaticClass();
-		}
-		else if (TargetFunc->HasMetaData(FBlueprintMetadata::MD_DataTablePin))
-		{
-			CallNodeClass = UK2Node_CallDataTableFunction::StaticClass();
-		}
-		else if (TargetFunc->HasMetaData(FBlueprintMetadata::MD_ArrayParam))
-		{
-			CallNodeClass = UK2Node_CallArrayFunction::StaticClass();
-		}
+		UClass* CallNodeClass = BlueprintMCPCallNodeClass(TargetFunc);
 		UK2Node_CallFunction* CallNode = NewObject<UK2Node_CallFunction>(TargetGraph, CallNodeClass);
 		CallNode->SetFromFunction(TargetFunc);
 		CallNode->NodePosX = PosX;

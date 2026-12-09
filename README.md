@@ -95,6 +95,7 @@ The MCP server exposes **372 tools**, grouped by area below. Every mutation tool
 - `add_node` · `delete_node` · `move_node` · `duplicate_nodes` · `connect_pins` · `disconnect_pin`
   · `set_pin_default` · `refresh_all_nodes` · `replace_function_calls` · `change_struct_node_type`
   · `get_node_comment` · `set_node_comment`
+- `read_graph_text` / `write_graph_text` — read a whole Blueprint graph as short text, edit it, and write it back; a write that fails or does not compile is undone.
 - `build_graph` — construct or extend an entire event graph (nodes + wiring) in one batched call.
 - `screenshot_graph` — render a Blueprint graph to a PNG image for visual inspection.
 
