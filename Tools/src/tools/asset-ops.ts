@@ -15,7 +15,7 @@ function text(t: string, isError = false) {
 }
 
 export interface MeshRow {
-  path: string; tris: number[]; lods: number; screen: number[]; nanite: boolean; simple: number; convex: number;
+  path: string; tris: number[]; lods: number; screen: number[]; nanite: boolean; nanite_tris: number; simple: number; convex: number;
   complexity: string; materials: number; empty_slots: number; uvs: number; size: number[];
 }
 
@@ -47,7 +47,7 @@ export function meshMismatches(a: Setup, got: MeshRow): string[] {
 }
 
 const short = (m: MeshRow) =>
-  `${m.tris.join("/")} tris, ${m.lods} LOD(s), Nanite ${m.nanite ? "on" : "off"}, collision ${m.simple} simple + ${m.convex} convex (${m.complexity})`;
+  `${m.tris.join("/")} ${m.nanite ? "fallback " : ""}tris, ${m.lods} LOD(s), Nanite ${m.nanite ? `on (${m.nanite_tris} tris)` : "off"}, collision ${m.simple} simple + ${m.convex} convex (${m.complexity})`;
 
 const pathsArg = z.array(z.string()).min(1).optional().describe("Asset paths, e.g. ['/Game/Props/SM_Chair']. Give this or 'folder'.");
 const folderArg = z.string().optional().describe("Content folder, searched recursively, e.g. '/Game/Props'. Give this or 'paths'.");
