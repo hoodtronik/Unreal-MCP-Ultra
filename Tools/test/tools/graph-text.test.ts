@@ -192,10 +192,15 @@ describe("graph text", () => {
       scaled = Call KismetMathLibrary.Multiply_VectorVector(A=ev.Dir, B=2.5) {class=K2Node_PromotableOperator, types="B: float"}
       list = Node K2Node_MakeArray("[0]"=ev.Pawn, "[1]"=ev.Any) {types="object:Actor"}
       count = Call KismetArrayLibrary.Array_Length(TargetArray=list.Array)
+      all = Call GameplayStatics.GetAllActorsOfClass(ActorClass=Actor)
+      put = Call KismetArrayLibrary.Array_Add(NewItem=ev.Pawn, TargetArray=all.OutActors)
+      mat = Node K2Node_Select(Index=valid.ReturnValue, "Option 0"="/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial") {types="object:MaterialInterface"}
+      valid = Call KismetSystemLibrary.IsValid(Object=ev.Pawn)
+      shown = Call GetObjectName(Object=mat.ReturnValue)
       pp = Make PostProcessSettings(BloomIntensity=3)
       print = Call PrintString(InString=pick.ReturnValue)
       move = Call Actor.SetActorLocation(NewLocation=scaled.ReturnValue)
-      ev -> knot -> print -> move`));
+      ev -> knot -> print -> move -> all -> put`));
     const first = await readText(name, "EventGraph", { ids: false });
     expect(first).toContain("BloomIntensity=3");
     const again = await write(name, first, { mode: "replace", dryRun: true });
@@ -203,6 +208,26 @@ describe("graph text", () => {
     const same = await write(name, await readText(name), { mode: "replace" });
     ok(same);
     expect(same.changed).toBe(false);
+    await deleteTestBlueprint(`/Game/Test/${name}`);
+  });
+
+  it("does not place new nodes on top of existing ones", async () => {
+    const name = uniqueName("BP_GraphTextLayout");
+    expect((await createTestBlueprint({ name })).error).toBeUndefined();
+    ok(await write(name, `
+      tick = Event ReceiveTick @0,352
+      over = Event ReceiveActorBeginOverlap @0,176
+      begin = Event BeginPlay @0,0`));
+    ok(await write(name, `
+      begin = Event BeginPlay
+      speed = Call KismetSystemLibrary.GetGameTimeInSeconds
+      sum = Call KismetMathLibrary.Add_DoubleDouble(A=speed.ReturnValue, B=2.5)
+      fast = Call KismetMathLibrary.Greater_DoubleDouble(A=sum.ReturnValue, B=10)
+      check = Branch(Condition=fast.ReturnValue)
+      begin -> check`));
+    const at = [...(await readText(name)).matchAll(/^(\w+) = .* @(-?\d+),(-?\d+)/gm)].map((m) => ({ n: m[1], x: +m[2], y: +m[3] }));
+    expect(at.length).toBe(7);
+    for (const a of at) for (const b of at) if (a.n < b.n) expect(Math.abs(a.x - b.x) >= 290 || Math.abs(a.y - b.y) >= 90, `${a.n} ${b.n}`).toBe(true);
     await deleteTestBlueprint(`/Game/Test/${name}`);
   });
 

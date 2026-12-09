@@ -84,6 +84,7 @@ node, the whole graph in one call, on 5.6 and 5.8 alike. Writing is all or nothi
 undone and reported by line. `dryRun` does the same and always undoes. Variables and functions must exist first
 (`add_variable`, `create_graph`). Use `mode: "replace"` only with text that was read with its `#ids`.
 Not creatable from text (they can be wired and kept): timelines, collapsed graphs, anim nodes, Add Component.
+Live regression test: `Tools/test/manual/graph-text-e2e.mjs` (undo history, open editors, Widget Blueprints).
 
 ## Using the MCP server
 
