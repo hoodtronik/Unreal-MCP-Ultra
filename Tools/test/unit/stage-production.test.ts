@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { meshFlags, meshMismatches, type MeshRow } from "../../src/tools/asset-ops.js";
 import { changeSpec, p4Escape, parseZtag, summarizeCsv } from "../../src/tools/production-checks.js";
 
-const mesh = (o: Partial<MeshRow> = {}): MeshRow => ({ path: "/Game/M", tris: [100], lods: 1, screen: [1], nanite: false, simple: 1, convex: 0,
+const mesh = (o: Partial<MeshRow> = {}): MeshRow => ({ path: "/Game/M", tris: [100], lods: 1, screen: [1], nanite: false, nanite_tris: 0, simple: 1, convex: 0,
   complexity: "default", materials: 1, empty_slots: 0, uvs: 1, size: [1, 1, 1], ...o });
 
 describe("meshFlags", () => {

@@ -88,7 +88,7 @@ await want("validate_assets on a missing folder fails", "validate_assets", { fol
 await want("mesh report", "get_mesh_report", { folder: R, heavyTris: 100 }, false, /3 of 3 static/, /SM_Ball.*heavy, no Nanite or LODs/);
 await want("mesh_setup dry run", "mesh_setup", { folder: R, nanite: true, dryRun: true }, false, /3 mesh\(es\) would change/);
 await want("mesh_setup nanite + LODs + convex", "mesh_setup", { paths: [`${R}/SM_Ball`], nanite: true, lods: [[1, 1], [0.5, 0.4], [0.2, 0.1]], convex: { hulls: 4, verts: 16 }, save: true },
-  false, /1 of 1 mesh/, /3 LOD\(s\), Nanite on, collision 0 simple \+ [1-9]/);
+  false, /1 of 1 mesh/, /3 LOD\(s\), Nanite on \([1-9]\d* tris\), collision 0 simple \+ [1-9]/);
 await want("mesh_setup box + complexity", "mesh_setup", { paths: [`${R}/SM_Box`], collision: "box", collisionComplexity: "simple_as_complex" }, false, /1 simple \+ 0 convex \(simple_as_complex\)/);
 await want("mesh_setup remove collision", "mesh_setup", { paths: [`${R}/SM_Box`], collision: "none" }, false, /0 simple \+ 0 convex/);
 await want("mesh_setup rejects a material", "mesh_setup", { paths: [`${R}/Mats/M_B`], nanite: true }, true, /Not a StaticMesh/);

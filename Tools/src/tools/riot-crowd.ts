@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { ensureUE, UE_BASE_URL } from "../ue-bridge.js";
+import { ensureUE, UE_BASE_URL, UE_HEADERS } from "../ue-bridge.js";
 
 // CLAUDE-NOTE: Riot Crowd tools talk to the OPTIONAL BlueprintMCPRiotCrowd plugin, which installs
 // as a sibling of BlueprintMCP and is absent by default. That makes these tools different from
@@ -31,6 +31,7 @@ async function riotFetch(endpoint: string, init?: RequestInit): Promise<RiotResp
     resp = await fetch(`${UE_BASE_URL}${endpoint}`, {
       signal: AbortSignal.timeout(300000),
       ...init,
+      headers: { ...(init?.headers as Record<string, string>), ...UE_HEADERS },
     });
   } catch (e) {
     return { error: `Could not reach the UE server: ${e}`, errorCode: "RIOT_OPERATION_FAILED" };
