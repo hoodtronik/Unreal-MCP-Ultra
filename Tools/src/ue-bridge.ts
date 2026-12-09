@@ -7,6 +7,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 export const UE_PROJECT_DIR = process.env.UE_PROJECT_DIR || process.cwd();
 export const UE_PORT = parseInt(process.env.UE_PORT || "9847", 10);
 export const UE_BASE_URL = `http://localhost:${UE_PORT}`;
+// CLAUDE-NOTE: one connection per request, on purpose. UE drops keep-alive connections idle for 15 s and counts a
+// blocked game thread (mesh build, long python) as idle time, so the request after a long one could land on a socket
+// the editor was just closing: "fetch failed" / ECONNRESET. Retrying instead is unsafe, the request may have run.
+export const UE_HEADERS = { Connection: "close" };
 export const PLUGIN_MODULE_NAME = "BlueprintMCP";
 export const PLUGIN_DLL_NAME = `UnrealEditor-${PLUGIN_MODULE_NAME}.dll`;
 
@@ -144,7 +148,7 @@ export async function gracefulShutdown(): Promise<void> {
 /** Returns the health payload if the server is reachable, or null. */
 export async function getUEHealth(): Promise<{ status: string; mode: string; blueprintCount: number; mapCount: number } | null> {
   try {
-    const resp = await fetch(`${UE_BASE_URL}/api/health`, { signal: AbortSignal.timeout(2000) });
+    const resp = await fetch(`${UE_BASE_URL}/api/health`, { headers: UE_HEADERS, signal: AbortSignal.timeout(2000) });
     if (!resp.ok) return null;
     return await resp.json() as any;
   } catch {
@@ -260,14 +264,14 @@ export async function ueGet(endpoint: string, params: Record<string, string> = {
   for (const [k, v] of Object.entries(params)) {
     if (v) url.searchParams.set(k, v);
   }
-  const resp = await fetch(url.toString(), { signal: AbortSignal.timeout(300000) }); // 5 min for search
+  const resp = await fetch(url.toString(), { headers: UE_HEADERS, signal: AbortSignal.timeout(300000) }); // 5 min for search
   return resp.json();
 }
 
 export async function uePost(endpoint: string, body: Record<string, any>): Promise<any> {
   const resp = await fetch(`${UE_BASE_URL}${endpoint}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...UE_HEADERS, "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(300000), // 5 min for compile+save
   });

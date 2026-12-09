@@ -223,8 +223,15 @@ def _mesh_row(m):
     s = _sm()
     n = m.get_num_lods()
     ext = m.get_bounds().box_extent
-    return {"path": _pkg(m.get_path_name()), "tris": [m.get_num_triangles(i) for i in range(n)], "lods": n,
-            "screen": [round(x, 4) for x in s.get_lod_screen_sizes(m)], "nanite": bool(s.get_nanite_settings(m).enabled),
+    nanite = bool(s.get_nanite_settings(m).enabled)
+    # CLAUDE-NOTE: with Nanite on, get_num_triangles counts the small fallback mesh; the real count is only in the asset
+    # tags. A mesh still compiling (new convex collision starts another build) has no such tag: None, not 0. Wait only then.
+    nt = unreal.AssetRegistryHelpers.create_asset_data(m).get_tag_value("NaniteTriangles") if nanite else 0
+    if nt is None:
+        unreal.AutomationLibrary.finish_loading_before_screenshot()
+        nt = unreal.AssetRegistryHelpers.create_asset_data(m).get_tag_value("NaniteTriangles")
+    return {"path": _pkg(m.get_path_name()), "nanite_tris": int(nt or 0), "tris": [m.get_num_triangles(i) for i in range(n)], "lods": n,
+            "screen": [round(x, 4) for x in s.get_lod_screen_sizes(m)], "nanite": nanite,
             "simple": s.get_simple_collision_count(m), "convex": s.get_convex_collision_count(m),
             "complexity": next(k for k, v in _FLAGS.items() if v == s.get_collision_complexity(m)),
             "materials": len(m.static_materials), "empty_slots": sum(1 for x in m.static_materials if x.material_interface is None),
