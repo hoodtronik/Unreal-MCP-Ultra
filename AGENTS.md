@@ -4,7 +4,7 @@
      (Codex, Cursor, Gemini CLI, Copilot, Claude Code, ...). CLAUDE.md and GEMINI.md only import it.
      Put project rules here, not in an agent-specific file. -->
 
-A UE5 editor plugin that exposes ~240 MCP tools for inspecting and modifying Blueprints, materials,
+A UE5 editor plugin that exposes ~370 MCP tools for inspecting and modifying Blueprints, materials,
 Anim Blueprints, levels and Sequencer. Targets **UE 5.6.1**, also builds and runs on **UE 5.8.3** and
 **UE 5.9 Preview** from the same tree (version gates, no fork).
 
@@ -66,6 +66,16 @@ Every tool below sets its result from a MEASURED readback (bones, renders, files
 Habits that the tools encode: scrub twice before reading bones (they refresh between calls); look at a render, not
 only numbers; a camera added by Sequencer has focus/aperture TRACKS that override component edits; spawnable
 templates ignore setter functions (write properties); keep test content in /Game/_MCPLab.
+
+## Stage production: job -> tool map
+
+Python-backed (no DLL rebuild), same on 5.6 and 5.8; they need a full editor, not the commandlet.
+- Assets: asset_ops (info, move, duplicate, fix_redirectors) · validate_assets · get_mesh_report -> mesh_setup
+- Levels: replace_actors (dryRun first) · data_layers (World Partition only) · level_instances
+- Before a render or a handover: validate_sequence · perf_capture · validate_assets
+- Perforce: source_control. It has no submit, discard or sync on purpose; leave those to a person.
+Check out an asset AND everything that uses it before moving it: Unreal otherwise opens a blocking dialog, so
+asset_ops refuses. Regression test: `Tools/test/manual/stagepack-e2e.mjs`, on a throwaway project only.
 
 ## Using the MCP server
 

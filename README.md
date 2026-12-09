@@ -57,7 +57,7 @@ The Voxel Sandbox → StaticMesh baker adds:
 
 ## Tools
 
-The MCP server exposes **242 tools**, grouped by area below. Every mutation tool supports a
+The MCP server exposes **372 tools**, grouped by area below. Every mutation tool supports a
 `dryRun` parameter where applicable and returns human-readable summaries with `nextSteps` hints.
 
 **Scripting / Python**
@@ -66,6 +66,17 @@ The MCP server exposes **242 tools**, grouped by area below. Every mutation tool
   anything without a dedicated tool.
 - `discover_python_class` · `discover_python_search` — introspect the reflected Python API: dump a
   class's methods/properties, or search across the API surface for a name.
+
+**Stage production (UE 5.6 and 5.8, full editor only)**
+- `asset_ops` — asset info, batch move / duplicate, fix redirectors. Refuses files that are not checked out.
+- `validate_assets` — run the project's validation rules and list missing dependencies.
+- `get_mesh_report` · `mesh_setup` — audit static meshes; set Nanite, LODs and collision in bulk.
+- `replace_actors` — swap placed actors for another mesh or Blueprint, keeping transform, label, folder, tags,
+  attachments and data layers.
+- `data_layers` · `level_instances` — list, create, fill and set data layers; list and place level instances.
+- `source_control` — file status, checkout, add, revert unchanged; Perforce changelists. It cannot submit.
+- `perf_capture` — measured game / render / GPU time against a target frame rate (default 30 fps).
+- `validate_sequence` — find common Sequencer mistakes before rendering.
 
 **Discovery / meta**
 - `list_skills` — list the built-in guided workflows (blueprints, materials, anim, niagara, pcg,
