@@ -94,6 +94,9 @@ import { registerAnimNodeMeasureTools } from "./tools/anim-node-measure.js";
 import { registerViewportPilotTools } from "./tools/viewport-pilot.js";
 import { registerSkelFbxTools } from "./tools/skel-fbx.js";
 import { registerPoseStatueTools } from "./tools/pose-statue.js";
+import { registerAssetOpsTools } from "./tools/asset-ops.js";
+import { registerLevelOpsTools } from "./tools/level-ops.js";
+import { registerProductionCheckTools } from "./tools/production-checks.js";
 import { registerSeqTracksTools } from "./tools/seq-tracks.js";
 import { registerSeqSubsequenceTools } from "./tools/seq-subsequence.js";
 import { registerShotSightlineTools } from "./tools/shot-sightlines.js";
@@ -209,6 +212,9 @@ export const TOOL_REGISTRATIONS: ToolRegistration[] = [
   { register: registerShotSightlineTools, category: "Shot sightlines / overlaps" },
   { register: registerDynMontageTools, category: "Dynamic montages (clip on a slot, verified)" },
   { register: registerBlendProfileTools, category: "Blend profiles / masks (C++)" },
+  { register: registerAssetOpsTools, category: "Asset housekeeping + static mesh setup" },
+  { register: registerLevelOpsTools, category: "Bulk actor replace, data layers, level instances" },
+  { register: registerProductionCheckTools, category: "Source control, performance capture, sequence checks" },
   // CLAUDE-NOTE: actor-state.ts existed with three working tools (set_actor_mobility,
   // set_actor_visibility, set_actor_physics), matching C++ handlers and registered routes — but was
   // never listed here, so none of them were ever exposed to a client. route-parity.test.ts could
