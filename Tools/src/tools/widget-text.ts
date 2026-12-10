@@ -62,7 +62,7 @@ export function layoutFlags(widgets: any[], width: number, height: number): stri
     }
     if (w.x >= width || w.y >= height || w.x + w.w <= 0 || w.y + w.h <= 0) out.push(`${w.name} is completely outside the screen`);
     else if (isText && (w.x < -1 || w.y < -1 || w.x + w.w > width + 1 || w.y + w.h > height + 1)) out.push(`${w.name} (text) runs off the screen`);
-    if (isText && (w.desiredW > w.localW + 1 || w.desiredH > w.localH + 1)) {
+    if (isText && (w.desiredW > w.localW + 1 + (w.wrapSlack ?? 0) || w.desiredH > w.localH + 1)) {
       out.push(`${w.name}: the text needs ${num(w.desiredW)} x ${num(w.desiredH)} but has ${num(w.localW)} x ${num(w.localH)}`);
     }
   }
@@ -157,7 +157,7 @@ export function registerWidgetTextTools(server: McpServer): void {
   server.tool(
     "widget_preview",
     "See a Widget Blueprint (UMG) as a picture at any screen size, without opening it or pressing Play, plus the measured position and size of every widget. Flags text that does not fit and widgets that are off-screen or have no size. " +
-      "Shows what the UMG designer shows: PreConstruct runs, Construct and game logic do not. Needs the full editor.",
+      "Hidden, collapsed and disabled widgets look as they would in the game. PreConstruct runs; Construct, bindings and game logic do not. Needs the full editor.",
     {
       blueprint: z.string().describe("Widget Blueprint name or package path"),
       width: z.number().int().min(16).max(8192).optional().describe("Screen width (default 1920)"),

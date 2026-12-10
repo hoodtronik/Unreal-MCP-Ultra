@@ -44,6 +44,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/TextBlock.h"
 #include "ContentStreaming.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/SOverlay.h"
 #include "WidgetBlueprint.h"
@@ -1376,6 +1378,26 @@ namespace
 		FLinearColor Background = FLinearColor(0.05f, 0.05f, 0.05f);
 	};
 
+	// CLAUDE-NOTE (2026-12-10): with design-time flags UWidget::SynchronizeProperties shows and enables every widget, so a
+	// collapsed image covered the text under it and was reported as visible. Put back what the widget itself says. It has to
+	// read the properties: the getters return the Slate state that was just overridden. ForEachWidgetAndDescendants is no
+	// use here, it skips the nested User Widgets themselves.
+	void ApplyOwnVisibility(const UWidgetTree* Tree)
+	{
+		if (!Tree) return;
+		Tree->ForEachWidget([](UWidget* Item)
+		{
+			if (const TSharedPtr<SWidget> Slate = Item->GetCachedWidget())
+			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				Slate->SetVisibility(UWidget::ConvertSerializedVisibilityToRuntime(Item->Visibility));
+				Slate->SetEnabled((bool)Item->bIsEnabled);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			}
+			if (const UUserWidget* Nested = Cast<UUserWidget>(Item)) ApplyOwnVisibility(Nested->WidgetTree);
+		});
+	}
+
 	void WidgetPreviewInner(const FWidgetPreviewRequest& Request, TArray<FColor>& OutBitmap, TArray<TSharedPtr<FJsonValue>>& OutWidgets, FString& Error)
 	{
 		FWidgetBlueprintEditorUtils::FCreateWidgetFromBlueprintParams Params;
@@ -1389,6 +1411,7 @@ namespace
 		TStrongObjectPtr<UUserWidget> KeepAlive(Widget);
 		{
 			TSharedRef<SWidget> Content = Widget->TakeWidget();
+			ApplyOwnVisibility(Widget->WidgetTree);
 			TSharedRef<SWidget> Scene = SNew(SOverlay)
 				+ SOverlay::Slot()[SNew(SColorBlock).Color(Request.Background)]
 				+ SOverlay::Slot()[Content];
@@ -1456,7 +1479,12 @@ namespace
 					bool bVisible = true;
 					for (UWidget* Up = Item; Up; Up = Up->GetParent()) bVisible &= Up->GetVisibility() != ESlateVisibility::Collapsed && Up->GetVisibility() != ESlateVisibility::Hidden;
 					Row->SetBoolField(TEXT("visible"), bVisible);
-					if (const UTextBlock* Text = Cast<UTextBlock>(Item)) Row->SetStringField(TEXT("text"), Text->GetText().ToString());
+					if (const UTextBlock* Text = Cast<UTextBlock>(Item))
+					{
+						Row->SetStringField(TEXT("text"), Text->GetText().ToString());
+						// CLAUDE-NOTE: the desired width of wrapped text counts the space a line was broken at, which is never seen.
+						if (Text->GetAutoWrapText()) Row->SetNumberField(TEXT("wrapSlack"), FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(TEXT(" "), Text->GetFont()).X);
+					}
 					OutWidgets.Add(MakeShared<FJsonValueObject>(Row));
 				});
 			}
@@ -1515,7 +1543,16 @@ FString FBlueprintMCPServer::HandleWidgetPreview(const FString& Body)
 
 	TArray<FColor> Bitmap;
 	TArray<TSharedPtr<FJsonValue>> Widgets;
-	if (TryWidgetPreviewSEH(&Request, &Bitmap, &Widgets, &Error) != 0) return MakeErrorJson(TEXT("Drawing the widget crashed (caught)."), MCPErrorCodes::OperationFailed);
+	// CLAUDE-NOTE (2026-12-10): Slate encodes with the engine's display gamma, and r.DefaultBackBufferPixelFormat=3 (usual in
+	// disguise projects) sets that to 1, which made every preview far too dark. The render thread reads it, hence the flushes.
+	// It is restored here and not inside the draw, so that a caught crash restores it too.
+	FlushRenderingCommands();
+	const float ProjectGamma = GEngine->DisplayGamma;
+	GEngine->DisplayGamma = 2.2f;
+	const int32 Crashed = TryWidgetPreviewSEH(&Request, &Bitmap, &Widgets, &Error);
+	FlushRenderingCommands();
+	GEngine->DisplayGamma = ProjectGamma;
+	if (Crashed != 0) return MakeErrorJson(TEXT("Drawing the widget crashed (caught)."), MCPErrorCodes::OperationFailed);
 	if (!Error.IsEmpty()) return MakeErrorJson(Error);
 
 	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
