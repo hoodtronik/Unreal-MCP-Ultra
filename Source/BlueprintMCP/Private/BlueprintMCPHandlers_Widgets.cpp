@@ -5,6 +5,7 @@
 #include "Components/Widget.h"
 #include "Components/PanelWidget.h"
 #include "Components/PanelSlot.h"
+#include "Components/NamedSlotInterface.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/VerticalBox.h"
@@ -34,6 +35,7 @@
 #include "UObject/PropertyIterator.h"
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
+#include "WidgetBlueprintEditorUtils.h"
 #include "WidgetBlueprintFactory.h"
 #include "UObject/SavePackage.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -622,6 +624,29 @@ FString FBlueprintMCPServer::HandleRemoveWidget(const FString& Body)
 
 	// Remove from widget tree
 	Tree->RemoveWidget(Widget);
+	if (TScriptInterface<INamedSlotInterface> Host = FWidgetBlueprintEditorUtils::FindNamedSlotHostForContent(Widget, Tree))
+	{
+		TArray<FName> SlotNames;
+		Host->GetSlotNames(SlotNames);
+		for (const FName SlotName : SlotNames)
+		{
+			if (Host->GetContentForSlot(SlotName) == Widget) Host->SetContentForSlot(SlotName, nullptr);
+		}
+	}
+
+	// CLAUDE-NOTE (2026-12-10): the counterpart of OnVariableAdded in HandleAddWidget, the same steps as a delete in the UMG
+	// designer. Without it the compiler ensures on "was deleted but still has a GUID", which stalls every removal for seconds
+	// on 5.8. The rename frees the name; children are what sits in the named slots of a User Widget (panels must be empty).
+	TArray<UWidget*> Removed;
+	UWidgetTree::GetChildWidgets(Widget, Removed);
+	Removed.Add(Widget);
+	for (UWidget* Gone : Removed)
+	{
+		const FString GoneName = Gone->GetName();
+		WidgetBP->Bindings.RemoveAll([&GoneName](const FDelegateEditorBinding& Binding) { return Binding.ObjectName == GoneName; });
+		WidgetBP->OnVariableRemoved(Gone->GetFName());
+		Gone->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+	}
 
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBP);
 	bool bSaved = SaveBlueprintPackage(WidgetBP);
