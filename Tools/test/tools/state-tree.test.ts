@@ -2,6 +2,7 @@ import { describe, it, expect, afterAll } from "vitest";
 import { uePost, uniqueName } from "../helpers.js";
 import { parseOutline } from "../../src/outline-text.js";
 import { formatStateTree } from "../../src/tools/state-tree.js";
+import { parseWidgetText } from "../../src/widget-text.js";
 
 // The optional BlueprintMCPGameSystems plugin. The suite builds it into the test project when it has been compiled
 // for this engine (see bootstrap.ts); without it these tests are skipped.
@@ -34,11 +35,11 @@ const TREE = `Root
     task Delay(Duration=2)
     on Completed -> Patrol
   Patrol
-    if CompareInt(Left=1, Right=1)
+    if CompareInt(Left=@Parameters.Count, Right=1)
     task Delay(Duration=@Parameters.Wait)
     on Completed(Priority=High) -> Idle
-      if CompareInt(Left=3, Right=2, Operator=Greater)`;
-const PARAMETERS = [{ name: "Wait", type: "Float", value: "1.5" }];
+      if CompareInt(Left=@Parameters.Count, Right=2, Operator=Greater)`;
+const PARAMETERS = [{ name: "Wait", type: "Float", value: "1.5" }, { name: "Count", type: "Int", value: "1" }];
 
 describeInstalled("state tree as text", () => {
   let tree = "";
@@ -62,11 +63,11 @@ describeInstalled("state tree as text", () => {
     ok(d);
     expect(d).toMatchObject({ saved: true, ready: true, schema: "StateTreeComponentSchema" });
     const text = await readText(tree);
-    expect(text).toMatch(/parameters: Wait: Float = 1\.5/);
+    expect(text).toMatch(/parameters: Wait: Float = 1\.5\d*, Count: Int = 1/);
     expect(text).toMatch(/^Root #[0-9a-f]{8}$/m);
     expect(text).toMatch(/^ {4}task Delay\(Duration=2\) #[0-9a-f]{8}$/m);
     expect(text).toMatch(/^ {4}on Completed #[0-9a-f]{8} -> Patrol$/m);
-    expect(text).toMatch(/^ {4}if CompareInt\(Left=1, Right=1\) #/m);
+    expect(text).toMatch(/^ {4}if CompareInt\(.*Left=@Parameters\.Count.*\) #/m);
     expect(text).toMatch(/task Delay\(Duration=@Parameters\.Wait\)/);
     expect(text).toMatch(/^ {4}on Completed\(Priority=High\) #[0-9a-f]{8} -> Idle$/m);
     expect(text).toMatch(/^ {6}if CompareInt\(.*Operator=Greater.*\) #/m);
@@ -106,6 +107,11 @@ describeInstalled("state tree as text", () => {
     const d = await write(path, TREE, { schema: "StateTreeComponentSchema", parameters: PARAMETERS, dryRun: true });
     ok(d);
     expect(d).toMatchObject({ dryRun: true, saved: false });
+    // A dry run of an existing tree reads back with the ids of the asset, not of the copy it was tried on.
+    const before = await readText(tree);
+    const again = await write(tree, before.split("\n").filter((l) => !l.startsWith("//")).join("\n"), { dryRun: true });
+    ok(again);
+    expect(formatStateTree(again)).toBe(before);
     expect((await read(path)).error).toContain("no StateTree");
   });
 
@@ -137,8 +143,7 @@ describeInstalled("widget view models", () => {
     expect((await uePost("/api/add-variable", { blueprint: vm, variableName: "Health", variableType: "float" })).error).toBeUndefined();
     expect((await uePost("/api/create-widget-blueprint", { name: wbp, packagePath: "/Game/Test" })).error).toBeUndefined();
     made.push(`/Game/Test/${wbp}`);
-    const layout = await uePost("/api/apply-widget-spec", { blueprint: wbp, mode: "replace", widgets: [
-      { line: 1, parent: -1, name: "Root", class: "CanvasPanel" }, { line: 2, parent: 0, name: "HealthBar", class: "ProgressBar" }] }, 60_000);
+    const layout = await uePost("/api/apply-widget-spec", { blueprint: wbp, mode: "replace", ...parseWidgetText("Root: CanvasPanel\n  HealthBar: ProgressBar") }, 60_000);
     expect(layout.problems ?? []).toEqual([]);
   });
 

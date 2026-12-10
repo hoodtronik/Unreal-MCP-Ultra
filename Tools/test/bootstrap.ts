@@ -280,6 +280,18 @@ export function cleanupTempProject(): void {
   try {
     execSync(`cmd /c rmdir "${junctionPath}"`, { stdio: "ignore" });
   } catch { /* may already be gone */ }
+  // CLAUDE-NOTE: the same for the optional game systems plugin; never let the recursive delete below see a junction.
+  const gameSystemsJunction = path.join(tempDir, "Plugins", "BlueprintMCPGameSystems");
+  if (fs.existsSync(gameSystemsJunction)) {
+    try {
+      execSync(`cmd /c rmdir "${gameSystemsJunction}"`, { stdio: "ignore" });
+    } catch { /* checked below */ }
+    if (fs.existsSync(gameSystemsJunction)) {
+      console.error(`[bootstrap] Warning: could not unlink ${gameSystemsJunction}; leaving ${tempDir} in place`);
+      tempDir = null;
+      return;
+    }
+  }
 
   // Remove the rest of the temp directory
   try {

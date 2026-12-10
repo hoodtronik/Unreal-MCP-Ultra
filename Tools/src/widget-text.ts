@@ -134,7 +134,7 @@ function isStruct(v: string): boolean {
 const quote = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`;
 
 export function formatValue(v: string): string {
-  return /^[\w.+-][\w.+\-/:]*$/.test(v) || isStruct(v) ? v : quote(v);
+  return /^[\w.+-][\w.+\-/:]*$/.test(v) || /^@#?[\w.]+$/.test(v) || isStruct(v) ? v : quote(v); // @Source.Path: a binding (outline text)
 }
 
 export const formatValues = (v?: Record<string, string>) => Object.entries(v ?? {}).map(([k, x]) => `${/^[A-Za-z_]\w*$/.test(k) ? k : quote(k)}=${formatValue(x)}`).join(", ");

@@ -57,7 +57,7 @@ The Voxel Sandbox → StaticMesh baker adds:
 
 ## Tools
 
-The MCP server exposes **387 tools**, grouped by area below. Every mutation tool supports a
+The MCP server exposes **395 tools**, grouped by area below. Every mutation tool supports a
 `dryRun` parameter where applicable and returns human-readable summaries with `nextSteps` hints.
 
 **Scripting / Python**
@@ -178,6 +178,12 @@ The MCP server exposes **387 tools**, grouped by area below. Every mutation tool
 **Audio and MetaSound**
 - `audio_report` — measured loudness (LUFS), peaks, clipping and silence of sound assets · `audio_setup` — bulk settings, loudness matching, new classes/submixes/attenuation.
 - `metasound_nodes` · `metasound_read` · `metasound_build` — procedural sounds from a list of nodes and wires, rendered and measured after building · `sound_render` — a MetaSound to WAV.
+
+**Game systems (AI, abilities, input)**
+- `read_behavior_tree` / `write_behavior_tree` — a whole Behavior Tree as short indented text, tried on a copy before the asset changes · `behavior_tree_nodes` · `blackboard`.
+- `gameplay_tags` · `gameplay_effect` (GAS: duration, modifiers, tags) · `input_setup` (Enhanced Input actions and mapping contexts).
+- `read_state_tree` / `write_state_tree` · `state_tree_nodes` — StateTrees as text, compiled on a copy first · `widget_viewmodel` — MVVM view models and bindings.
+  These four need the optional `GameSystemsExt` plugin (copy to `<Project>/Plugins/BlueprintMCPGameSystems`).
 
 **Groom**
 - `list_groom_bindings` · `duplicate_groom_binding` · `rebuild_groom_bindings` · `set_groom_binding_target_mesh`

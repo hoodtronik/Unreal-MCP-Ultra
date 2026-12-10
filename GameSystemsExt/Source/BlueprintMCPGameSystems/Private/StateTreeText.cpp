@@ -61,7 +61,15 @@ namespace
 	const TCHAR* WordOf(EKind Kind) { return Kind == EKind::Task ? TEXT("task") : Kind == EKind::Condition ? TEXT("condition") : TEXT("evaluator"); }
 	const TCHAR* SuffixOf(EKind Kind) { return Kind == EKind::Task ? TEXT("Task") : Kind == EKind::Condition ? TEXT("Condition") : TEXT("Evaluator"); }
 
-	FString Id8(const FGuid& Id) { return Id.ToString(EGuidFormats::Digits).Left(8).ToLower(); }
+	// CLAUDE-NOTE: duplicating a StateTree gives every state, node and transition a new ID (UStateTreeEditorData::
+	// PostDuplicate -> DuplicateIDs). While the tryout copy is written, this maps its IDs back to the ones of the asset,
+	// so the #ids of the text find their things in the copy and a dry run reads back with the asset's ids.
+	const TMap<FGuid, FGuid>* GOriginalIds = nullptr;
+	FString Id8(const FGuid& Id)
+	{
+		const FGuid* Original = GOriginalIds ? GOriginalIds->Find(Id) : nullptr;
+		return (Original ? *Original : Id).ToString(EGuidFormats::Digits).Left(8).ToLower();
+	}
 
 	/** The node structs of one kind, by the name they are written with: StateTreeDelayTask -> Delay (the full name works too). */
 	struct FNodeTypes
@@ -289,6 +297,26 @@ namespace
 			else for (FStateTreeEditorNode& Node : State->Tasks) Visit(Node, EKind::Task);
 			for (FStateTreeTransition& Transition : State->Transitions) for (FStateTreeEditorNode& Node : Transition.Conditions) Visit(Node, EKind::Condition);
 		}
+	}
+
+	/** The IDs of a copy -> the IDs of what it was copied from (same things, same order). */
+	TMap<FGuid, FGuid> OriginalIds(UStateTreeEditorData* Copy, UStateTreeEditorData* Original)
+	{
+		TMap<FGuid, FGuid> Out;
+		TArray<UStateTreeState*> A, B;
+		AllStates(Copy->SubTrees, A);
+		AllStates(Original->SubTrees, B);
+		if (A.Num() != B.Num()) return Out;
+		for (int32 i = 0; i < A.Num(); i++)
+		{
+			Out.Add(A[i]->ID, B[i]->ID);
+			for (int32 t = 0; t < A[i]->Transitions.Num() && t < B[i]->Transitions.Num(); t++) Out.Add(A[i]->Transitions[t].ID, B[i]->Transitions[t].ID);
+		}
+		TArray<FGuid> NA, NB;
+		AllNodes(Copy, [&](FStateTreeEditorNode& Node, EKind) { NA.Add(Node.ID); });
+		AllNodes(Original, [&](FStateTreeEditorNode& Node, EKind) { NB.Add(Node.ID); });
+		for (int32 i = 0; i < NA.Num() && i < NB.Num(); i++) Out.Add(NA[i], NB[i]);
+		return Out;
 	}
 
 	FName NameOf(const FStateTreeEditorNode& Node)
@@ -999,8 +1027,11 @@ FString HandleApplyStateTree(const FString& Body)
 		const FName Name = MakeUniqueObjectName(GetTransientPackage(), UStateTree::StaticClass(), TEXT("BPMCP_StateTreeTryout"));
 		Copy = bNew ? NewTree(Schema, GetTransientPackage(), Name, RF_Transient) : CastChecked<UStateTree>(StaticDuplicateObject(Tree, GetTransientPackage(), Name));
 		if (!Copy || !DataOf(Copy)) return Error(TEXT("The StateTree could not be set up (is the schema usable in this project?)"));
+		const TMap<FGuid, FGuid> Ids = bNew ? TMap<FGuid, FGuid>() : OriginalIds(DataOf(Copy), DataOf(Tree));
+		TGuardValue<const TMap<FGuid, FGuid>*> UseIds(GOriginalIds, &Ids);
 		Write(Copy, Lines, Parameters, Problems, Created, Removed);
 		if (!Problems.Any()) Compile(Copy, &Problems, Warnings);
+		if (!Problems.Any() && bDryRun) Describe(Copy, Result);
 	}
 	if (!Problems.Any() && !bDryRun)
 	{
@@ -1022,7 +1053,6 @@ FString HandleApplyStateTree(const FString& Body)
 		bSaved = UEditorAssetLibrary::SaveLoadedAsset(Tree, /*bOnlyIfIsDirty=*/false);
 		Describe(Tree, Result);
 	}
-	else if (!Problems.Any()) Describe(Copy, Result);
 	Copy->MarkAsGarbage();
 
 	UE_LOG(LogTemp, Display, TEXT("BlueprintMCP: StateTree '%s'%s: %d problems"), *Path, bDryRun ? TEXT(" (dry run)") : TEXT(""), Problems.Items.Num());

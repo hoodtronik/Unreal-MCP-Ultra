@@ -155,6 +155,51 @@ namespace
 		UMVVMBlueprintView* View = Subsystem->RequestView(BP);
 		if (!View) { Problems.Add(0, TEXT("the Blueprint could not get a view (is the ModelViewViewModel plugin on?)")); return; }
 		View->Modify();
+		// Removals of bindings go first: once a view model is gone, its bindings can no longer be found by name.
+		auto EditBindings = [&](bool bRemovals)
+		{
+			for (const TSharedPtr<FJsonValue>& Item : Bindings)
+			{
+				const TSharedPtr<FJsonObject> B = Item->AsObject();
+				FString From, To, Mode;
+				bool bRemove = false, bEnabled = true;
+				if (!B.IsValid() || !B->TryGetStringField(TEXT("from"), From) || !B->TryGetStringField(TEXT("to"), To)) { if (!bRemovals) Problems.Add(0, TEXT("a binding needs from and to")); continue; }
+				B->TryGetBoolField(TEXT("remove"), bRemove);
+				if (bRemove != bRemovals) continue;
+				const FString Label = From + TEXT(" -> ") + To;
+				FMVVMBlueprintViewBinding* Found = nullptr;
+				for (FMVVMBlueprintViewBinding& Binding : View->GetBindings())
+				{
+					if (PathText(BP, View, Binding.SourcePath) == From && PathText(BP, View, Binding.DestinationPath) == To) { Found = &Binding; break; }
+				}
+				if (bRemove)
+				{
+					if (!Found) Problems.Add(0, FString::Printf(TEXT("there is no binding %s to remove"), *Label));
+					else Subsystem->RemoveBinding(BP, *Found);
+					continue;
+				}
+				EMVVMBindingMode Type = Found ? Found->BindingType : EMVVMBindingMode::OneWayToDestination;
+				if (B->TryGetStringField(TEXT("mode"), Mode))
+				{
+					const int64 Value = StaticEnum<EMVVMBindingMode>()->GetValueByNameString(Mode == TEXT("OneWay") ? TEXT("OneWayToDestination") : Mode == TEXT("OneTime") ? TEXT("OneTimeToDestination") : Mode);
+					if (Value == INDEX_NONE) { Problems.Add(0, FString::Printf(TEXT("%s: '%s' is not a mode. Use OneWay, TwoWay, OneTime or OneWayToSource"), *Label, *Mode)); continue; }
+					Type = static_cast<EMVVMBindingMode>(Value);
+				}
+				if (!Found)
+				{
+					FMVVMBlueprintPropertyPath Source, Destination;
+					FString Why = MakePath(BP, View, From, Source);
+					if (Why.IsEmpty()) Why = MakePath(BP, View, To, Destination);
+					if (!Why.IsEmpty()) { Problems.Add(0, FString::Printf(TEXT("%s: %s"), *Label, *Why)); continue; }
+					Found = &Subsystem->AddBinding(BP);
+					Subsystem->SetSourcePathForBinding(BP, *Found, Source);
+					Subsystem->SetDestinationPathForBinding(BP, *Found, Destination, /*bAllowEventConversion=*/false);
+				}
+				Subsystem->SetBindingTypeForBinding(BP, *Found, Type);
+				if (B->TryGetBoolField(TEXT("enabled"), bEnabled)) Subsystem->SetEnabledForBinding(BP, *Found, bEnabled);
+			}
+		};
+		EditBindings(true);
 		for (const TSharedPtr<FJsonValue>& Item : Models)
 		{
 			const TSharedPtr<FJsonObject> M = Item->AsObject();
@@ -211,45 +256,7 @@ namespace
 			if (M->TryGetStringField(TEXT("propertyPath"), Text)) Context->ViewModelPropertyPath = Text;
 		}
 
-		for (const TSharedPtr<FJsonValue>& Item : Bindings)
-		{
-			const TSharedPtr<FJsonObject> B = Item->AsObject();
-			FString From, To, Mode;
-			bool bRemove = false, bEnabled = true;
-			if (!B.IsValid() || !B->TryGetStringField(TEXT("from"), From) || !B->TryGetStringField(TEXT("to"), To)) { Problems.Add(0, TEXT("a binding needs from and to")); continue; }
-			B->TryGetBoolField(TEXT("remove"), bRemove);
-			const FString Label = From + TEXT(" -> ") + To;
-			FMVVMBlueprintViewBinding* Found = nullptr;
-			for (FMVVMBlueprintViewBinding& Binding : View->GetBindings())
-			{
-				if (PathText(BP, View, Binding.SourcePath) == From && PathText(BP, View, Binding.DestinationPath) == To) { Found = &Binding; break; }
-			}
-			if (bRemove)
-			{
-				if (!Found) Problems.Add(0, FString::Printf(TEXT("there is no binding %s to remove"), *Label));
-				else Subsystem->RemoveBinding(BP, *Found);
-				continue;
-			}
-			EMVVMBindingMode Type = Found ? Found->BindingType : EMVVMBindingMode::OneWayToDestination;
-			if (B->TryGetStringField(TEXT("mode"), Mode))
-			{
-				const int64 Value = StaticEnum<EMVVMBindingMode>()->GetValueByNameString(Mode == TEXT("OneWay") ? TEXT("OneWayToDestination") : Mode == TEXT("OneTime") ? TEXT("OneTimeToDestination") : Mode);
-				if (Value == INDEX_NONE) { Problems.Add(0, FString::Printf(TEXT("%s: '%s' is not a mode. Use OneWay, TwoWay, OneTime or OneWayToSource"), *Label, *Mode)); continue; }
-				Type = static_cast<EMVVMBindingMode>(Value);
-			}
-			if (!Found)
-			{
-				FMVVMBlueprintPropertyPath Source, Destination;
-				FString Why = MakePath(BP, View, From, Source);
-				if (Why.IsEmpty()) Why = MakePath(BP, View, To, Destination);
-				if (!Why.IsEmpty()) { Problems.Add(0, FString::Printf(TEXT("%s: %s"), *Label, *Why)); continue; }
-				Found = &Subsystem->AddBinding(BP);
-				Subsystem->SetSourcePathForBinding(BP, *Found, Source);
-				Subsystem->SetDestinationPathForBinding(BP, *Found, Destination, /*bAllowEventConversion=*/false);
-			}
-			Subsystem->SetBindingTypeForBinding(BP, *Found, Type);
-			if (B->TryGetBoolField(TEXT("enabled"), bEnabled)) Subsystem->SetEnabledForBinding(BP, *Found, bEnabled);
-		}
+		EditBindings(false);
 	}
 }
 
