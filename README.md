@@ -57,7 +57,7 @@ The Voxel Sandbox → StaticMesh baker adds:
 
 ## Tools
 
-The MCP server exposes **372 tools**, grouped by area below. Every mutation tool supports a
+The MCP server exposes **387 tools**, grouped by area below. Every mutation tool supports a
 `dryRun` parameter where applicable and returns human-readable summaries with `nextSteps` hints.
 
 **Scripting / Python**
@@ -172,6 +172,12 @@ The MCP server exposes **372 tools**, grouped by area below. Every mutation tool
 **Widgets (UMG)**
 - `create_widget_blueprint` · `list_widget_tree` · `get_widget_properties` · `add_widget` · `remove_widget`
   · `set_widget_property` · `move_widget` · `bind_widget_event`
+- `read_widget_text` / `write_widget_text` — a whole UMG layout as short indented text; a write that fails or does not compile is undone.
+- `widget_animation` — write UMG animations · `widget_preview` — a picture of the widget at any size and animation time.
+
+**Audio and MetaSound**
+- `audio_report` — measured loudness (LUFS), peaks, clipping and silence of sound assets · `audio_setup` — bulk settings, loudness matching, new classes/submixes/attenuation.
+- `metasound_nodes` · `metasound_read` · `metasound_build` — procedural sounds from a list of nodes and wires, rendered and measured after building · `sound_render` — a MetaSound to WAV.
 
 **Groom**
 - `list_groom_bindings` · `duplicate_groom_binding` · `rebuild_groom_bindings` · `set_groom_binding_target_mesh`

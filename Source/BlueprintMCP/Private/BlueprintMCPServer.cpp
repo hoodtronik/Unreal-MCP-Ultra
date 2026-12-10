@@ -747,6 +747,20 @@ bool FBlueprintMCPServer::Start(int32 InPort, bool bEditorMode)
 		QueuedHandler(TEXT("graphSpec")));
 	Router->BindRoute(FHttpPath(TEXT("/api/apply-graph-spec")), EHttpServerRequestVerbs::VERB_POST,
 		QueuedHandler(TEXT("applyGraphSpec")));
+	Router->BindRoute(FHttpPath(TEXT("/api/widget-spec")), EHttpServerRequestVerbs::VERB_GET,
+		QueuedHandler(TEXT("widgetSpec")));
+	Router->BindRoute(FHttpPath(TEXT("/api/apply-widget-spec")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("applyWidgetSpec")));
+	Router->BindRoute(FHttpPath(TEXT("/api/write-widget-animation")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("writeWidgetAnimation")));
+	Router->BindRoute(FHttpPath(TEXT("/api/widget-preview")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("widgetPreview")));
+	Router->BindRoute(FHttpPath(TEXT("/api/metasound-nodes")), EHttpServerRequestVerbs::VERB_GET,
+		QueuedHandler(TEXT("metaSoundNodes")));
+	Router->BindRoute(FHttpPath(TEXT("/api/metasound-spec")), EHttpServerRequestVerbs::VERB_GET,
+		QueuedHandler(TEXT("metaSoundSpec")));
+	Router->BindRoute(FHttpPath(TEXT("/api/render-sound")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("renderSound")));
 	Router->BindRoute(FHttpPath(TEXT("/api/rename-asset")), EHttpServerRequestVerbs::VERB_POST,
 		QueuedHandler(TEXT("renameAsset")));
 	Router->BindRoute(FHttpPath(TEXT("/api/reparent-blueprint")), EHttpServerRequestVerbs::VERB_POST,
@@ -1650,6 +1664,14 @@ void FBlueprintMCPServer::RegisterHandlers()
 	// it rolls back by undoing it, and an outer one would make that undo impossible.
 	HandlerMap.Add(TEXT("graphSpec"),               [this](const TMap<FString, FString>& P, const FString&) { return HandleGetGraphSpec(P); });
 	HandlerMap.Add(TEXT("applyGraphSpec"),          [this](const TMap<FString, FString>&, const FString& B) { return HandleApplyGraphSpec(B); });
+	// The two widget writers run their own transaction too.
+	HandlerMap.Add(TEXT("widgetSpec"),               [this](const TMap<FString, FString>& P, const FString&) { return HandleGetWidgetSpec(P); });
+	HandlerMap.Add(TEXT("applyWidgetSpec"),          [this](const TMap<FString, FString>&, const FString& B) { return HandleApplyWidgetSpec(B); });
+	HandlerMap.Add(TEXT("writeWidgetAnimation"),     [this](const TMap<FString, FString>&, const FString& B) { return HandleWriteWidgetAnimation(B); });
+	HandlerMap.Add(TEXT("widgetPreview"),            [this](const TMap<FString, FString>&, const FString& B) { return HandleWidgetPreview(B); });
+	HandlerMap.Add(TEXT("metaSoundNodes"),           [this](const TMap<FString, FString>& P, const FString&) { return HandleMetaSoundNodes(P); });
+	HandlerMap.Add(TEXT("metaSoundSpec"),            [this](const TMap<FString, FString>& P, const FString&) { return HandleGetMetaSoundSpec(P); });
+	HandlerMap.Add(TEXT("renderSound"),              [this](const TMap<FString, FString>&, const FString& B) { return HandleRenderSound(B); });
 	HandlerMap.Add(TEXT("renameAsset"),             [this](const TMap<FString, FString>&, const FString& B) { return HandleRenameAsset(B); });
 	HandlerMap.Add(TEXT("reparentBlueprint"),       [this](const TMap<FString, FString>&, const FString& B) { return HandleReparentBlueprint(B); });
 	HandlerMap.Add(TEXT("setBlueprintDefault"),     [this](const TMap<FString, FString>&, const FString& B) { return HandleSetBlueprintDefault(B); });

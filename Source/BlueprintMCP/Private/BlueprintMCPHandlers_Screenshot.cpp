@@ -38,6 +38,16 @@
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
 #include "RenderingThread.h"
+#include "Animation/WidgetAnimation.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintGeneratedClass.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/TextBlock.h"
+#include "ContentStreaming.h"
+#include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/SOverlay.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditorUtils.h"
 
 // ============================================================
 // HandleTakeScreenshot — capture a viewport screenshot
@@ -1342,5 +1352,192 @@ FString FBlueprintMCPServer::HandleCaptureView(const FString& Body)
 	Result->SetNumberField(TEXT("height"), Height);
 	Result->SetNumberField(TEXT("fov"), Fov);
 	Result->SetNumberField(TEXT("bytes"), static_cast<double>(PngBytes.Num()));
+	return JsonToString(Result);
+}
+
+// ============================================================
+// HandleWidgetPreview — a Widget Blueprint as a picture, plus where every widget ended up
+// ============================================================
+// CLAUDE-NOTE (2026-12-10): the widget is created the way the UMG designer does it (design-time flags), so PreConstruct
+// runs but Construct, Tick and other game logic do not. It is drawn off-screen; no Widget Blueprint editor is needed.
+// The measured rectangles come from the same draw, so they are what the picture shows.
+
+namespace
+{
+	struct FWidgetPreviewRequest
+	{
+		UWidgetBlueprint* BP = nullptr;
+		UWorld* World = nullptr;
+		FString Animation;
+		double Time = 0;
+		int32 Width = 1920;
+		int32 Height = 1080;
+		float Scale = 1.f;
+		FLinearColor Background = FLinearColor(0.05f, 0.05f, 0.05f);
+	};
+
+	void WidgetPreviewInner(const FWidgetPreviewRequest& Request, TArray<FColor>& OutBitmap, TArray<TSharedPtr<FJsonValue>>& OutWidgets, FString& Error)
+	{
+		FWidgetBlueprintEditorUtils::FCreateWidgetFromBlueprintParams Params;
+		Params.FlagsToApply = EWidgetDesignFlags::Designing;
+		UUserWidget* Widget = FWidgetBlueprintEditorUtils::CreateUserWidgetFromBlueprint(Request.World, Request.BP, Params);
+		if (!Widget)
+		{
+			Error = TEXT("The widget could not be created");
+			return;
+		}
+		TStrongObjectPtr<UUserWidget> KeepAlive(Widget);
+		{
+			TSharedRef<SWidget> Content = Widget->TakeWidget();
+			TSharedRef<SWidget> Scene = SNew(SOverlay)
+				+ SOverlay::Slot()[SNew(SColorBlock).Color(Request.Background)]
+				+ SOverlay::Slot()[Content];
+
+			const FVector2D Size(Request.Width, Request.Height);
+			FWidgetRenderer Renderer(/*bUseGammaCorrection=*/true);
+			// CLAUDE-NOTE: the renderer already writes sRGB values, so the target must store them as they are. With "true"
+			// here as well every mid tone is encoded twice (grey 63 came out as 136); pure colours hide the mistake.
+			TStrongObjectPtr<UTextureRenderTarget2D> Target(FWidgetRenderer::CreateTargetFor(Size, TF_Bilinear, /*bUseGammaCorrection=*/false));
+			Renderer.DrawWidget(Target.Get(), Scene, Request.Scale, Size, 0.f);
+
+			if (!Request.Animation.IsEmpty())
+			{
+				UWidgetAnimation* Animation = nullptr;
+				TArray<FString> Names;
+				for (UWidgetAnimation* Candidate : CastChecked<UWidgetBlueprintGeneratedClass>(Widget->GetClass())->Animations)
+				{
+					FString Name = Candidate ? Candidate->GetName() : FString();
+					Name.RemoveFromEnd(TEXT("_INST"));
+					Names.Add(Name);
+					if (Name.Equals(Request.Animation, ESearchCase::IgnoreCase)) Animation = Candidate;
+				}
+				if (Animation)
+				{
+					Widget->PlayAnimation(Animation, (float)Request.Time);
+					Widget->PauseAnimation(Animation);
+					Widget->SetAnimationCurrentTime(Animation, (float)Request.Time);
+					Widget->FlushAnimations();
+				}
+				else Error = FString::Printf(TEXT("There is no animation '%s'. Animations: %s"), *Request.Animation, Names.Num() ? *FString::Join(Names, TEXT(", ")) : TEXT("(none)"));
+			}
+			if (Error.IsEmpty())
+			{
+				// The first draw is what asks for textures and fonts; let them arrive, then draw for real.
+				IStreamingManager::Get().StreamAllResources(2.f);
+				FlushRenderingCommands();
+				Renderer.DrawWidget(Target.Get(), Scene, Request.Scale, Size, 0.f);
+				Renderer.DrawWidget(Target.Get(), Scene, Request.Scale, Size, 0.f);
+				FlushRenderingCommands();
+				FRenderTarget* Resource = Target->GameThread_GetRenderTargetResource();
+				if (!Resource || !Resource->ReadPixels(OutBitmap) || OutBitmap.Num() != Request.Width * Request.Height) Error = TEXT("The picture could not be read back");
+			}
+			if (Error.IsEmpty() && Widget->WidgetTree)
+			{
+				Widget->WidgetTree->ForEachWidget([&](UWidget* Item)
+				{
+					const TSharedPtr<SWidget> Slate = Item->GetCachedWidget();
+					if (!Slate.IsValid()) return;
+					const FSlateRect Rect = Item->GetCachedGeometry().GetRenderBoundingRect();
+					const FVector2D Local = FVector2D(Item->GetCachedGeometry().GetLocalSize());
+					const FVector2D Desired = FVector2D(Slate->GetDesiredSize());
+					TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
+					Row->SetStringField(TEXT("name"), Item->GetName());
+					Row->SetStringField(TEXT("class"), Item->GetClass()->GetName());
+					if (Item->GetParent()) Row->SetStringField(TEXT("parent"), Item->GetParent()->GetName());
+					Row->SetNumberField(TEXT("x"), Rect.Left);
+					Row->SetNumberField(TEXT("y"), Rect.Top);
+					Row->SetNumberField(TEXT("w"), Rect.Right - Rect.Left);
+					Row->SetNumberField(TEXT("h"), Rect.Bottom - Rect.Top);
+					Row->SetNumberField(TEXT("localW"), Local.X);
+					Row->SetNumberField(TEXT("localH"), Local.Y);
+					Row->SetNumberField(TEXT("desiredW"), Desired.X);
+					Row->SetNumberField(TEXT("desiredH"), Desired.Y);
+					Row->SetNumberField(TEXT("opacity"), Item->GetRenderOpacity());
+					bool bVisible = true;
+					for (UWidget* Up = Item; Up; Up = Up->GetParent()) bVisible &= Up->GetVisibility() != ESlateVisibility::Collapsed && Up->GetVisibility() != ESlateVisibility::Hidden;
+					Row->SetBoolField(TEXT("visible"), bVisible);
+					if (const UTextBlock* Text = Cast<UTextBlock>(Item)) Row->SetStringField(TEXT("text"), Text->GetText().ToString());
+					OutWidgets.Add(MakeShared<FJsonValueObject>(Row));
+				});
+			}
+			Widget->StopAllAnimations();
+		}
+		FWidgetBlueprintEditorUtils::DestroyUserWidget(Widget);
+	}
+}
+
+int32 TryWidgetPreviewSEH(const FWidgetPreviewRequest* Request, TArray<FColor>* OutBitmap, TArray<TSharedPtr<FJsonValue>>* OutWidgets, FString* OutError)
+{
+#if PLATFORM_WINDOWS
+	__try
+	{
+		WidgetPreviewInner(*Request, *OutBitmap, *OutWidgets, *OutError);
+		return 0;
+	}
+	__except (1)
+	{
+		return -1;
+	}
+#else
+	WidgetPreviewInner(*Request, *OutBitmap, *OutWidgets, *OutError);
+	return 0;
+#endif
+}
+
+FString FBlueprintMCPServer::HandleWidgetPreview(const FString& Body)
+{
+	TSharedPtr<FJsonObject> Json = ParseBodyJson(Body);
+	if (!Json.IsValid()) return MakeErrorJson(TEXT("Invalid JSON body."));
+	FString Name, Error;
+	Json->TryGetStringField(TEXT("blueprint"), Name);
+	if (Name.IsEmpty()) return MakeErrorJson(TEXT("Missing required field: blueprint"), MCPErrorCodes::InvalidInput);
+	FWidgetPreviewRequest Request;
+	int32 MaxSize = 1024;
+	Json->TryGetNumberField(TEXT("width"), Request.Width);
+	Json->TryGetNumberField(TEXT("height"), Request.Height);
+	Json->TryGetNumberField(TEXT("maxSize"), MaxSize);
+	Json->TryGetNumberField(TEXT("time"), Request.Time);
+	Json->TryGetStringField(TEXT("animation"), Request.Animation);
+	double Scale = 1.0;
+	if (Json->TryGetNumberField(TEXT("scale"), Scale)) Request.Scale = (float)Scale;
+	const TArray<TSharedPtr<FJsonValue>>* Color = nullptr;
+	if (Json->TryGetArrayField(TEXT("background"), Color) && Color->Num() == 3)
+	{
+		Request.Background = FLinearColor((float)(*Color)[0]->AsNumber(), (float)(*Color)[1]->AsNumber(), (float)(*Color)[2]->AsNumber());
+	}
+	if (Request.Width < 16 || Request.Height < 16 || Request.Width > 8192 || Request.Height > 8192) return MakeErrorJson(TEXT("width and height must be between 16 and 8192"), MCPErrorCodes::InvalidInput);
+	if (Request.Scale <= 0.01f || Request.Scale > 10.f) return MakeErrorJson(TEXT("scale must be between 0.01 and 10"), MCPErrorCodes::InvalidInput);
+	Request.BP = LoadWidgetBlueprintByName(Name, Error);
+	if (!Request.BP) return MakeErrorJson(Error);
+	if (!bIsEditor) return MakeErrorJson(TEXT("widget_preview needs the full editor: the headless server cannot draw."));
+	if (!Request.BP->GeneratedClass || Request.BP->Status == BS_Error) return MakeErrorJson(TEXT("This Widget Blueprint does not compile, so it cannot be shown. See validate_blueprint."));
+	Request.World = GEditor->GetEditorWorldContext().World();
+
+	TArray<FColor> Bitmap;
+	TArray<TSharedPtr<FJsonValue>> Widgets;
+	if (TryWidgetPreviewSEH(&Request, &Bitmap, &Widgets, &Error) != 0) return MakeErrorJson(TEXT("Drawing the widget crashed (caught)."), MCPErrorCodes::OperationFailed);
+	if (!Error.IsEmpty()) return MakeErrorJson(Error);
+
+	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
+	FString File;
+	if (Json->TryGetStringField(TEXT("file"), File) && !File.IsEmpty())
+	{
+		for (FColor& Pixel : Bitmap) Pixel.A = 255;
+		TArray64<uint8> Png;
+		FImageUtils::PNGCompressImageArray(Request.Width, Request.Height, TArrayView64<const FColor>(Bitmap.GetData(), Bitmap.Num()), Png);
+		File = FPaths::ConvertRelativePathToFull(File);
+		if (!FFileHelper::SaveArrayToFile(Png, *File)) return MakeErrorJson(FString::Printf(TEXT("Could not write %s"), *File));
+		Result->SetStringField(TEXT("file"), File);
+	}
+	FString Base64, Digest;
+	int32 OutWidth = 0, OutHeight = 0;
+	int64 Bytes = 0;
+	if (!EncodeFrame(Bitmap, Request.Width, Request.Height, FMath::Clamp(MaxSize, 64, 2048), Base64, Digest, OutWidth, OutHeight, Bytes)) return MakeErrorJson(TEXT("Failed to encode the picture."), MCPErrorCodes::OperationFailed);
+	Result->SetBoolField(TEXT("success"), true);
+	Result->SetStringField(TEXT("blueprint"), Request.BP->GetPathName());
+	Result->SetStringField(TEXT("image"), Base64);
+	Result->SetNumberField(TEXT("width"), Request.Width);
+	Result->SetNumberField(TEXT("height"), Request.Height);
+	Result->SetArrayField(TEXT("widgets"), Widgets);
 	return JsonToString(Result);
 }

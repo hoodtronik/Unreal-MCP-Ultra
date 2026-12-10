@@ -4,7 +4,7 @@
      (Codex, Cursor, Gemini CLI, Copilot, Claude Code, ...). CLAUDE.md and GEMINI.md only import it.
      Put project rules here, not in an agent-specific file. -->
 
-A UE5 editor plugin that exposes ~370 MCP tools for inspecting and modifying Blueprints, materials,
+A UE5 editor plugin that exposes ~390 MCP tools for inspecting and modifying Blueprints, materials,
 Anim Blueprints, levels and Sequencer. Targets **UE 5.6.1**, also builds and runs on **UE 5.8.3** and
 **UE 5.9 Preview** from the same tree (version gates, no fork).
 
@@ -85,6 +85,18 @@ undone and reported by line. `dryRun` does the same and always undoes. Variables
 (`add_variable`, `create_graph`). Use `mode: "replace"` only with text that was read with its `#ids`.
 Not creatable from text (they can be wired and kept): timelines, collapsed graphs, anim nodes, Add Component.
 Live regression test: `Tools/test/manual/graph-text-e2e.mjs` (undo history, open editors, Widget Blueprints).
+
+## UI and audio: job -> tool map
+
+- Widget layout: read_widget_text -> write_widget_text (one line per widget, indented = inside; all or nothing like
+  graph text) before add_widget / set_widget_property · widget_animation (tracks and keys) ·
+  widget_preview (a picture at any screen size and animation time, with positions and overflow flags; needs a full editor)
+- Sound assets: audio_report (measured LUFS, peak, clipping, silence) -> audio_setup (class, submix, attenuation,
+  looping..., or match loudness with targetLufs). Audio on a sequence is seq_audio.
+- MetaSound: metasound_nodes (exact class and pin names) -> metasound_build (checks all, then renders and measures) ·
+  metasound_read (the same JSON) · sound_render (WAV with chosen parameter values)
+Function bindings of widgets are shown as `// notes` in the text and cannot be written with it.
+Live regression tests: `Tools/test/manual/widget-text-e2e.mjs` and `audio-e2e.mjs`, on a throwaway project only.
 
 ## Using the MCP server
 
