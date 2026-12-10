@@ -57,7 +57,7 @@ The Voxel Sandbox → StaticMesh baker adds:
 
 ## Tools
 
-The MCP server exposes **395 tools**, grouped by area below. Every mutation tool supports a
+The MCP server exposes **403 tools**, grouped by area below. Every mutation tool supports a
 `dryRun` parameter where applicable and returns human-readable summaries with `nextSteps` hints.
 
 **Scripting / Python**
@@ -184,6 +184,13 @@ The MCP server exposes **395 tools**, grouped by area below. Every mutation tool
 - `gameplay_tags` · `gameplay_effect` (GAS: duration, modifiers, tags) · `input_setup` (Enhanced Input actions and mapping contexts).
 - `read_state_tree` / `write_state_tree` · `state_tree_nodes` — StateTrees as text, compiled on a copy first · `widget_viewmodel` — MVVM view models and bindings.
   These four need the optional `GameSystemsExt` plugin (copy to `<Project>/Plugins/BlueprintMCPGameSystems`).
+
+**Import, data, settings and play-time checks**
+- `import_files` — textures, sounds and meshes from disk into the project, measured after import · `data_table` — read and edit Data Table rows.
+- `project_settings` — list, read and change Project Settings and Editor Preferences by section · `edit_enum` — rename, add, reorder entries of a user-defined enum.
+- `physics_asset` — read, create (fitted to a skeletal mesh) and change bodies, shapes and constraint limits.
+- `nav_query` — nav mesh info, find a path, is a point walkable, random reachable point (editor level or running game).
+- `pie_input` — press an Enhanced Input action in the running game, value read back · `ability_inspect` — live abilities, attributes, effects and tags of an actor.
 
 **Groom**
 - `list_groom_bindings` · `duplicate_groom_binding` · `rebuild_groom_bindings` · `set_groom_binding_target_mesh`

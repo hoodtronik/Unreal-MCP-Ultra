@@ -89,7 +89,12 @@ public class BlueprintMCP : ModuleRules
 			"AIGraph",
 			"BehaviorTreeEditor",
 			"GameplayTags",
-			"GameplayTagsEditor"
+			"GameplayTagsEditor",
+			// Pack 5: project settings, physics assets.
+			"DeveloperSettings",
+			"PhysicsCore",
+			"PhysicsUtilities",
+			"EnhancedInput"
 		});
 	}
 }

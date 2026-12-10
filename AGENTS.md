@@ -112,6 +112,21 @@ StateTree and widget_viewmodel need the OPTIONAL plugin in `GameSystemsExt/` (co
 An input of a StateTree node (e.g. `Left` of CompareInt) must be bound, not typed in: the compiler refuses it otherwise.
 Tests: `Tools/test/tools/game-systems.test.ts` and `state-tree.test.ts` (the second skips without the add-on).
 
+## Content, settings and play-time checks: job -> tool map
+
+- Getting files in: import_files (textures, sounds, meshes; dryRun first; refuses to overwrite without `replace`)
+- Data: data_table (read; write merges rows, removes rows, creates the table when `rowStruct` is given) · edit_enum
+  (`entries` is the whole list in order; an entry left out is removed only with `allowRemove`)
+- Settings: project_settings (list -> read -> write; saved to the config file and read back; some need an editor restart)
+- Physics: physics_asset (read; create fits bodies to a skeletal mesh; write changes bodies, shapes, constraint limits)
+- AI navigation: nav_query (info, path, project, random, rebuild; `world: "game"` asks the running game)
+- While the game runs (start_pie): pie_input (tap / hold / release an Enhanced Input action) · ability_inspect
+  (abilities, attributes, active effects, tags of an actor; attributes exist only while the game runs)
+import_files, data_table, nav_query and ability_inspect are Python-backed and need a full editor. A tap of pie_input
+lasts one frame, so check its effect in the game; hold and release are read back from the game.
+A second editor can serve on another port: start it with `-BlueprintMCPPort=9848` and set `UE_PORT=9848` for the server.
+Tests: `Tools/test/tools/pack5.test.ts`; live `Tools/test/manual/pack5-e2e.mjs`, on a throwaway project only.
+
 ## Using the MCP server
 
 - **Connecting a client:** see `docs/mcp-clients.md` (Claude Code, Claude Desktop, Cursor,
