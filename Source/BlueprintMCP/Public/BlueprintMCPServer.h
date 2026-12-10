@@ -268,6 +268,10 @@ private:
 	FString HandleListBehaviorTreeNodes(const TMap<FString, FString>& Params);
 	FString HandleBlackboard(const FString& Body);
 	FString HandleGameplayTags(const FString& Body);
+	FString HandleProjectSettings(const FString& Body);
+	FString HandleEditEnum(const FString& Body);
+	FString HandlePhysicsAsset(const FString& Body);
+	FString HandlePieInput(const FString& Body);
 	FString HandleGasInfo(const TMap<FString, FString>& Params);
 	FString HandleGameplayEffect(const FString& Body);
 	FString HandleRenameAsset(const FString& Body);
