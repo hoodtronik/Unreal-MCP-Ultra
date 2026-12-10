@@ -59,7 +59,7 @@ const head = Buffer.alloc(44);
 head.write("RIFF", 0); head.writeUInt32LE(36 + pcm.length, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
 head.writeUInt32LE(48000, 24); head.writeUInt32LE(96000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(pcm.length, 40);
 writeFileSync(`${dir}/S_Beep.wav`, Buffer.concat([head, pcm]));
-writeFileSync(`${dir}/SM_Wedge.obj`, "v 0 0 0\nv 100 0 0\nv 0 100 0\nv 0 0 100\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n");
+writeFileSync(`${dir}/SM_Wedge.obj`, "v 0 0 0\nv 100 0 0\nv 0 100 0\nv 0 0 100\nvt 0 0\nvt 1 0\nvt 0 1\nvt 1 1\nf 1/1 3/3 2/2\nf 1/1 2/2 4/4\nf 1/1 4/4 3/3\nf 2/2 3/3 4/4\n");
 
 const FILES = [{ file: `${dir}/T_Swatch.png` }, { file: `${dir}/S_Beep.wav` }, { file: `${dir}/SM_Wedge.obj`, name: "SM_Wedge" }];
 await want("import: refuses when a file is missing, imports nothing", "import_files", { files: [...FILES, { file: `${dir}/nope.png` }], folder: R }, true, /NOT imported/, /nope\.png: no such file/);
@@ -136,6 +136,11 @@ eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(-800,-800,100))
 unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)`);
 let info = { t: "" };
 for (let i = 0; i < 20 && !/nav mesh RecastNavMesh/.test(info.t) || /still building/.test(info.t); i++) { await sleep(1500); info = await call("nav_query", { action: "info" }); }
+// The nav mesh is built in the background; on some engines the first tiles arrive seconds after the build flag clears.
+for (let i = 0; i < 30 && (await call("nav_query", { action: "project", from: [-600, 0, 20] })).err; i++) {
+  if (i === 8) await call("nav_query", { action: "rebuild" });
+  await sleep(1500);
+}
 check("nav: the level has a nav mesh and its bounds", /nav mesh RecastNavMesh/.test(info.t) && /bounds NavBounds: center \(0, 0, 0\), size \(4000, 4000, 1000\)/.test(info.t), info.t);
 const path = await want("nav: a path goes round the wall", "nav_query", { action: "path", from: [-600, 0, 0], to: [600, 0, 0] }, false, /Path found: [\d.]+ cm in \d+ points \(straight line 1200 cm\)/);
 check("nav: the path is longer than the straight line through the wall", Number(/Path found: ([\d.]+)/.exec(path.t)?.[1]) > 1500, path.t);
