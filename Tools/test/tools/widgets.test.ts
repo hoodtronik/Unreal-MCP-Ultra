@@ -320,6 +320,24 @@ describe("Widget Blueprint tools", () => {
     expect(data.success).toBe(true);
   });
 
+  it("leaves nothing behind: no engine complaint, and the name can be used by another class", async () => {
+    const name = uniqueName("Reused");
+    await uePost("/api/get-output-log", { maxLines: 1 }); // the first call starts the capture
+    for (const widgetClass of ["TextBlock", "Image", "TextBlock"]) {
+      const add = await uePost("/api/add-widget", { blueprint: wbpName, widgetClass, name, parent: "MainVBox" });
+      expect(add.error).toBeUndefined();
+      expect(add.name).toBe(name);
+      const tree = await uePost("/api/list-widget-tree", { blueprint: wbpName });
+      expect(tree.widgets.find((w: any) => w.name === name)?.class).toBe(widgetClass);
+      const gone = await uePost("/api/remove-widget", { blueprint: wbpName, widget: name });
+      expect(gone.error).toBeUndefined();
+      expect(gone.saved).toBe(true);
+    }
+    const log = await uePost("/api/get-output-log", { maxLines: 1000, filter: name });
+    expect(JSON.stringify(log)).toContain(`Removed widget '${name}'`);
+    expect(JSON.stringify(log)).not.toMatch(/was deleted but still has a GUID|did not get a GUID|Ensure condition/);
+  });
+
   it("verifies widgets are removed", async () => {
     const data = await uePost("/api/list-widget-tree", { blueprint: wbpName });
     expect(data.error).toBeUndefined();
