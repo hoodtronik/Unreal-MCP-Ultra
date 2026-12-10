@@ -142,12 +142,11 @@ namespace BPMCPGameSystems
 		return Out;
 	}
 
-	void Describe(const UObject* Effect, const TSharedRef<FJsonObject>& Result)
+	void Describe(const UObject* Effect, const UObject* Parent, const TSharedRef<FJsonObject>& Result)
 	{
 		// What differs from the effect it derives from. (An effect is the class defaults of its Blueprint, so "its own
 		// defaults" would be itself.)
-		const UClass* Class = Effect->GetClass();
-		const TSharedRef<FJsonObject> Props = ExportProps(Class, Effect, Class->GetSuperClass()->GetDefaultObject(), Effect, EScope::Template);
+		const TSharedRef<FJsonObject> Props = ExportProps(Parent->GetClass(), Effect, Parent, Effect, EScope::Template);
 		Props->RemoveField(TEXT("Modifiers"));
 		Result->SetObjectField(TEXT("props"), Props);
 		Result->SetArrayField(TEXT("modifiers"), ReadModifiers(Effect));
@@ -439,59 +438,59 @@ FString FBlueprintMCPServer::HandleGameplayEffect(const FString& Body)
 	UBlueprint* BP = Load<UBlueprint>(Path);
 	const bool bNew = !BP;
 	if (BP && (!BP->GeneratedClass || !BP->GeneratedClass->IsChildOf(EffectClass))) return MakeErrorJson(FString::Printf(TEXT("'%s' is not a Gameplay Effect"), *Path));
+	UClass* ParentClass = BP ? BP->GeneratedClass->GetSuperClass() : EffectClass;
 	if (bNew)
 	{
 		if (!bWrite) return MakeErrorJson(FString::Printf(TEXT("There is no Gameplay Effect at '%s'"), *Path));
 		const FString Error = WhyNotNew(Path);
 		if (!Error.IsEmpty()) return MakeErrorJson(Error);
-		UClass* Parent = EffectClass;
 		if (Json->TryGetStringField(TEXT("parent"), ParentName) && !ParentName.IsEmpty())
 		{
-			Parent = FindClass(ParentName, EffectClass);
-			if (!Parent) return MakeErrorJson(FString::Printf(TEXT("'%s' is not a Gameplay Effect to derive from"), *ParentName));
+			ParentClass = FindClass(ParentName, EffectClass);
+			if (!ParentClass) return MakeErrorJson(FString::Printf(TEXT("'%s' is not a Gameplay Effect to derive from"), *ParentName));
 		}
-		BP = FKismetEditorUtilities::CreateBlueprint(Parent, CreatePackage(*Path), *FPackageName::GetShortName(Path), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
-		if (!BP) return MakeErrorJson(TEXT("The Blueprint could not be created"));
 	}
 	else if (Json->HasField(TEXT("parent"))) Problems.Add(0, TEXT("parent can only be given for a new effect (reparent_blueprint changes it later)"));
 
 	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
 	TArray<FString> Warnings;
 	bool bSaved = false;
-	UObject* Defaults = BP->GeneratedClass->GetDefaultObject();
+	const UObject* Parent = ParentClass->GetDefaultObject();
 	if (bWrite)
 	{
-		// Tried out on a copy first: the effect itself is only touched when everything went through.
+		// Tried out on a copy first: the effect itself is only touched (a new one only made) when everything went through.
+		// CLAUDE-NOTE: the copy needs a name of its own. Under the name of the class defaults it blocks every later
+		// rename of that Blueprint (fatal "Renaming an object on top of an existing object" on 5.8).
 		UObject* Copy = nullptr;
 		if (!Problems.Any())
 		{
 			TGuardValue<ITransaction*> NoUndo(GUndo, nullptr);
-			Copy = StaticDuplicateObject(Defaults, GetTransientPackage(), NAME_None, RF_AllFlags & ~(RF_ClassDefaultObject | RF_ArchetypeObject | RF_Public | RF_Standalone));
+			const UObject* Source = bNew ? Parent : BP->GeneratedClass->GetDefaultObject();
+			Copy = StaticDuplicateObject(Source, GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), Source->GetClass(), TEXT("BPMCP_EffectTryout")),
+				RF_AllFlags & ~(RF_ClassDefaultObject | RF_ArchetypeObject | RF_Public | RF_Standalone));
 			Apply(Copy, *Json, Problems);
 			Warnings = Validate(Copy, &Problems);
 		}
 		if (!Problems.Any() && !bDryRun)
 		{
+			if (bNew) BP = FKismetEditorUtilities::CreateBlueprint(ParentClass, CreatePackage(*Path), *FPackageName::GetShortName(Path), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+			if (!BP) return MakeErrorJson(TEXT("The Blueprint could not be created"));
 			{
 				const FScopedTransaction Transaction(FText::FromString(TEXT("Edit gameplay effect")));
-				Apply(Defaults, *Json, Problems);
+				Apply(BP->GeneratedClass->GetDefaultObject(), *Json, Problems);
 			}
 			if (bNew) FAssetRegistryModule::AssetCreated(BP);
 			FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
 			bSaved = SaveBlueprintPackage(BP); // compiles, which has the effect add its tags up again
-			Defaults = BP->GeneratedClass->GetDefaultObject();
-			Describe(Defaults, Result);
+			Describe(BP->GeneratedClass->GetDefaultObject(), Parent, Result);
 		}
-		else
-		{
-			if (Copy && !Problems.Any()) Describe(Copy, Result);
-			if (bNew) Discard(BP);
-		}
+		else if (Copy && !Problems.Any()) Describe(Copy, Parent, Result);
 		if (Copy) Copy->MarkAsGarbage();
 	}
 	else
 	{
-		Describe(Defaults, Result);
+		const UObject* Defaults = BP->GeneratedClass->GetDefaultObject();
+		Describe(Defaults, Parent, Result);
 		Warnings = Validate(Defaults, nullptr);
 	}
 	UE_LOG(LogTemp, Display, TEXT("BlueprintMCP: gameplay effect '%s'%s: %d problems"), *Path, bWrite ? TEXT(" (write)") : TEXT(""), Problems.Items.Num());
