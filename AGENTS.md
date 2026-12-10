@@ -36,6 +36,11 @@ per clone to link that folder to `.agents/skills/`. Other agents can read the fi
 The MCP server also ships condensed workflow skills of its own, independent of any agent: call the
 `list_skills` tool and read `skill://unreal/{name}`. Sources are in `Tools/src/skills/`.
 
+**What Unreal itself can do:** before building something or saying it is impossible, read `Tools/src/skills/engine-features.ts`
+(served as `skill://unreal/engine-features`): UE 5.6 to 5.9 features by job, with version, plugin and route. Details and
+sources per version are in `docs/engine-features/`. Routes there come from engine headers and were not run; correct both
+places when you prove or disprove one.
+
 ## Previz / animation: job -> tool map (for every agent)
 
 <!-- CLAUDE-NOTE (2026-10-22): kept in sync with Tools/src/skills/previz-sequencer.ts (served as

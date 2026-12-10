@@ -6,6 +6,11 @@ import { SKILLS } from "../../src/skills/index.js";
 // this catches that mechanically instead of relying on someone noticing a skill went missing from
 // list_skills.
 describe("skills registry invariants", () => {
+  it("engine-features covers every supported engine", () => {
+    const skill = SKILLS.find((s) => s.name === "engine-features")!;
+    for (const v of ["5.6", "5.7", "5.8", "5.9"]) expect(skill.content).toContain(v);
+  });
+
   it("has at least the skills known to exist as of 2026-07-23", () => {
     expect(SKILLS.length).toBeGreaterThanOrEqual(9);
   });

@@ -10,6 +10,7 @@ import { niagaraSkill } from "./niagara.js";
 import { groomSkill } from "./groom.js";
 import { mirrorTablesSkill } from "./mirror-tables.js";
 import { previzSequencerSkill } from "./previz-sequencer.js";
+import { engineFeaturesSkill } from "./engine-features.js";
 
 // CLAUDE-NOTE: Skills system. Each skill is exposed as an MCP Resource at
 // skill://unreal/{name}. Registering via server.resource() automatically wires the
@@ -19,7 +20,7 @@ import { previzSequencerSkill } from "./previz-sequencer.js";
 
 export const SKILLS: Skill[] = [
   pcgSkill, blueprintsSkill, levelsSkill, materialsSkill, animEditingSkill, skySkill,
-  niagaraSkill, groomSkill, mirrorTablesSkill, previzSequencerSkill,
+  niagaraSkill, groomSkill, mirrorTablesSkill, previzSequencerSkill, engineFeaturesSkill,
 ];
 
 const SKILL_URI = (name: string) => `skill://unreal/${name}`;
