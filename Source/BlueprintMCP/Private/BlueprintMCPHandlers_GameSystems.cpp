@@ -9,6 +9,9 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/DataValidation.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/FieldPath.h"
 
 // ============================================================
@@ -329,8 +332,20 @@ FString FBlueprintMCPServer::HandleGameplayTags(const FString& Body)
 		{
 			// CLAUDE-NOTE: asked here, because DeleteTagFromINI only refuses a used tag by way of a dialog, and with no
 			// dialog (unattended, commandlet) it deletes. Seen live on 5.8: a tag granted by a saved effect was removed.
+			// The registry learns what a just-saved asset refers to only when its file watcher comes round, so the
+			// files of the loaded project packages are read again first (seen live: the check missed a fresh effect).
+			IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+			TArray<FString> Files;
+			for (TObjectIterator<UPackage> It; It; ++It)
+			{
+				const FString PackageName = It->GetName();
+				FString File;
+				if (!PackageName.StartsWith(TEXT("/Engine/")) && !PackageName.StartsWith(TEXT("/Script/")) && !PackageName.StartsWith(TEXT("/Temp/"))
+					&& FPackageName::DoesPackageExist(PackageName, &File)) Files.Add(File);
+			}
+			Registry.ScanModifiedAssetFiles(Files);
 			TArray<FAssetIdentifier> Users;
-			FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get().GetReferencers(
+			Registry.GetReferencers(
 				FAssetIdentifier(FGameplayTag::StaticStruct(), Name), Users, UE::AssetRegistry::EDependencyCategory::SearchableName);
 			TArray<FString> Names;
 			for (const FAssetIdentifier& User : Users) if (Names.Num() < 10) Names.Add(User.PackageName.ToString());
