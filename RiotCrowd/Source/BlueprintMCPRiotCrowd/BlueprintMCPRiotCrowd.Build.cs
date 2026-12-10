@@ -72,5 +72,12 @@ public class BlueprintMCPRiotCrowd : ModuleRules
 			"MassLOD",
 			"MassActors",
 		});
+
+		// CLAUDE-NOTE (2026-12-10): UE 5.8 moved FMassElement, FMassFragment and FTransformFragment into a new MassCore module.
+		// The headers still resolve without it, so it only shows when linking. The module does not exist on 5.6.
+		if (Target.Version.MajorVersion > 5 || Target.Version.MinorVersion >= 8)
+		{
+			PrivateDependencyModuleNames.Add("MassCore");
+		}
 	}
 }

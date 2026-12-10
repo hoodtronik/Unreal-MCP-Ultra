@@ -4,7 +4,7 @@
      (Codex, Cursor, Gemini CLI, Copilot, Claude Code, ...). CLAUDE.md and GEMINI.md only import it.
      Put project rules here, not in an agent-specific file. -->
 
-A UE5 editor plugin that exposes ~390 MCP tools for inspecting and modifying Blueprints, materials,
+A UE5 editor plugin that exposes ~400 MCP tools for inspecting and modifying Blueprints, materials,
 Anim Blueprints, levels and Sequencer. Targets **UE 5.6.1**, also builds and runs on **UE 5.8.3** and
 **UE 5.9 Preview** from the same tree (version gates, no fork).
 
@@ -97,6 +97,20 @@ Live regression test: `Tools/test/manual/graph-text-e2e.mjs` (undo history, open
   metasound_read (the same JSON) · sound_render (WAV with chosen parameter values)
 Function bindings of widgets are shown as `// notes` in the text and cannot be written with it.
 Live regression tests: `Tools/test/manual/widget-text-e2e.mjs` and `audio-e2e.mjs`, on a throwaway project only.
+
+## Game systems: job -> tool map
+
+- AI: blackboard (keys) -> behavior_tree_nodes -> write_behavior_tree / read_behavior_tree (one line per node,
+  decorators and services under their node; all or nothing, tried on a copy first)
+- StateTree: state_tree_nodes -> write_state_tree / read_state_tree (states, `task`, `if`, `on Trigger -> Target`,
+  bindings as `@Parameters.Name`; compiled on a copy before the asset is touched)
+- Abilities (GAS): gameplay_tags (list, add, remove) -> gameplay_effect (duration, modifiers on attributes, tags)
+- Input: input_setup (Enhanced Input actions and mapping contexts; Python-backed)
+- UI data: widget_viewmodel (MVVM view models and bindings of a Widget Blueprint)
+StateTree and widget_viewmodel need the OPTIONAL plugin in `GameSystemsExt/` (copy it to
+`<Project>/Plugins/BlueprintMCPGameSystems`, build, restart); without it the tools say so. The rest is in the core plugin.
+An input of a StateTree node (e.g. `Left` of CompareInt) must be bound, not typed in: the compiler refuses it otherwise.
+Tests: `Tools/test/tools/game-systems.test.ts` and `state-tree.test.ts` (the second skips without the add-on).
 
 ## Using the MCP server
 

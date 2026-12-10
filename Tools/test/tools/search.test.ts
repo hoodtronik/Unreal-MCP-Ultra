@@ -74,10 +74,12 @@ describe("search_by_type", () => {
   it("returns empty for non-existent type", async () => {
     const data = await ueGet("/api/search-by-type", {
       typeName: "FNonExistentType_XYZ_999",
-    });
+    }, 170_000);
     expect(data.error).toBeUndefined();
     expect(data.resultCount).toBe(0);
-  });
+    // CLAUDE-NOTE: this is the first search that loads every Blueprint of the engine and its plugins. It took 16 s on
+    // 5.6 and went past the default 30 s on 5.8 once the test project turned on GameplayAbilities, StateTree and MVVM.
+  }, 180_000);
 
   it("regular BP results do not have isLevelBlueprint", async () => {
     const data = await ueGet("/api/search-by-type", {
