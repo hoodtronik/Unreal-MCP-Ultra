@@ -37,6 +37,7 @@ export function widgetWriteReport(data: any, done: string): { text: string; isEr
 }
 
 const num = (n: number) => String(Number(n.toFixed(3)));
+const px = (v: number) => String(Math.round(v * 10) / 10);
 
 export function formatAnimations(animations: any[]): string {
   return animations.map((a) => {
@@ -179,7 +180,7 @@ export function registerWidgetTextTools(server: McpServer): void {
         `${data.blueprint} at ${data.width} x ${data.height}${args.animation ? `, ${args.animation} at ${args.time ?? 0}s` : ""}`,
         ...(flags.length ? flags.map((f) => `<- ${f}`) : ["No layout problems found."]),
         "x, y, width x height:",
-        ...shown.map((w: any) => `  ${w.name} (${w.class}): ${num(w.x)}, ${num(w.y)}, ${num(w.w)} x ${num(w.h)}${w.visible ? "" : " hidden"}${w.opacity < 1 ? ` opacity ${num(w.opacity)}` : ""}`),
+        ...shown.map((w: any) => `  ${w.name} (${w.class}): ${px(w.x)}, ${px(w.y)}, ${px(w.w)} x ${px(w.h)}${w.visible ? "" : " hidden"}${w.opacity < 1 ? ` opacity ${num(w.opacity)}` : ""}`),
         ...(data.widgets.length > shown.length ? [`  ... and ${data.widgets.length - shown.length} more`] : []),
         ...(data.file ? [`Saved: ${data.file}`] : []),
       ];

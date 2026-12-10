@@ -26,6 +26,9 @@
 #include "UObject/PropertyIterator.h"
 #include "UObject/UObjectIterator.h"
 #include "WidgetBlueprint.h"
+#if __has_include("Misc/StringOutputDevice.h") // in UnrealString.h on 5.6
+#include "Misc/StringOutputDevice.h"
+#endif
 
 // ============================================================
 // Widget text + widget animations: a whole UMG layout read and written as one spec.
