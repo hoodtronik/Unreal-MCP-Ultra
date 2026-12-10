@@ -74,7 +74,14 @@ public class BlueprintMCP : ModuleRules
 			// (BlueprintMCPHandlers_Landscape.cpp) use FLandscapeEditDataInterface +
 			// FScopedSetLandscapeEditingLayer. Python's landscape_import_heightmap_from_render_target
 			// refuses landscapes with Edit Layers, which is most real projects.
-			"Landscape"
+			"Landscape",
+			// CLAUDE-NOTE (2026-12-10): widget animations (BlueprintMCPHandlers_WidgetText.cpp) and MetaSound reading
+			// (BlueprintMCPHandlers_Audio.cpp). MetaSound is on by default in every project; the .uplugin lists it.
+			"MovieScene",
+			"MovieSceneTracks",
+			"AudioExtensions",
+			"MetasoundFrontend",
+			"MetasoundGraphCore"
 		});
 	}
 }

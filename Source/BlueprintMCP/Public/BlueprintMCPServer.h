@@ -256,6 +256,13 @@ private:
 	FString HandleBuildGraph(const FString& Body);
 	FString HandleGetGraphSpec(const TMap<FString, FString>& Params);
 	FString HandleApplyGraphSpec(const FString& Body);
+	FString HandleGetWidgetSpec(const TMap<FString, FString>& Params);
+	FString HandleApplyWidgetSpec(const FString& Body);
+	FString HandleWriteWidgetAnimation(const FString& Body);
+	FString HandleWidgetPreview(const FString& Body);
+	FString HandleMetaSoundNodes(const TMap<FString, FString>& Params);
+	FString HandleGetMetaSoundSpec(const TMap<FString, FString>& Params);
+	FString HandleRenderSound(const FString& Body);
 	FString HandleRenameAsset(const FString& Body);
 
 	// ----- Validation (read-only, no save) -----
@@ -598,6 +605,9 @@ private:
 	FAssetData* FindMapAsset(const FString& NameOrPath);
 	UBlueprint* LoadBlueprintByName(const FString& NameOrPath, FString& OutError);
 	UWidgetBlueprint* LoadWidgetBlueprintByName(const FString& NameOrPath, FString& OutError);
+	/** Run Edit in one transaction, compile, and keep + save it only if nothing went wrong; else undo it and prove it. */
+	void GuardedWidgetEdit(UWidgetBlueprint* BP, const FString& Title, bool bDryRun,
+		TFunctionRef<void(TArray<TSharedPtr<FJsonValue>>& OutProblems)> Edit, const TSharedRef<FJsonObject>& Result);
 	UEdGraphNode* FindNodeByGuid(UBlueprint* BP, const FString& GuidString, UEdGraph** OutGraph = nullptr);
 	TSharedPtr<FJsonObject> ParseBodyJson(const FString& Body);
 	FString MakeErrorJson(const FString& Message);
