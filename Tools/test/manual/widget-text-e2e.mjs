@@ -111,6 +111,22 @@ const spots = [100, 400, 700, 1000, 1300, 1600].map((x) => px(x / 1920, 100 / 10
 check("... and are not in the picture", near(spots[0], [0, 255, 0]) && near(spots[1], [63, 63, 63], 10) && near(spots[2], [0, 255, 0]) && near(spots[3], [63, 63, 63], 10), spots.join(" | "));
 check("a disabled button looks different", !near(spots[4], spots[5], 3), spots.join(" | "));
 
+// remove_widget on something in a named slot, and on the widget that has the slots
+const RM = await create(`WBP_Remove_${T}`);
+await want("a widget with named slots", "write_widget_text", { blueprint: RM, text: `Root: CanvasPanel
+  Area: ExpandableArea
+    Head: TextBlock(Text="Head") in Header
+    Inside: TextBlock(Text="Body") in Body` }, false, /Written/);
+await want("remove what is in a slot", "remove_widget", { blueprint: RM, widget: "Head" }, false, /Head/);
+let left = await layout(RM);
+check("... only that is gone", !/Head:/.test(left) && /Inside: TextBlock/.test(left), left);
+await want("remove the widget with the slots", "remove_widget", { blueprint: RM, widget: "Area" }, false, /Area/);
+left = await layout(RM);
+check("... and its content goes with it", /Root: CanvasPanel/.test(left) && !/Area|Inside/.test(left), left);
+await want("the names are free again", "write_widget_text", { blueprint: RM, text: `Root: CanvasPanel
+  Inside: Image
+  Head: Image`, mode: "replace" }, false, /Written/);
+
 // wrapped text: the space at a line break is no overflow, a word wider than the box is
 const WR = await create(`WBP_Wrap_${T}`);
 const wrapped = (text) => `Root: CanvasPanel
