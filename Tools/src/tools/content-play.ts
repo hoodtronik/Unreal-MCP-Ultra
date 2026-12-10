@@ -135,7 +135,7 @@ export function registerContentPlayTools(server: McpServer): void {
       rowStruct: z.string().optional().describe("write, new table only: its row struct, a /Script/Module.Name path or a struct asset path"),
       rows: z.array(z.object({
         name: z.string().describe("Row name"),
-        values: z.record(z.any()).optional().describe("Column name -> value; columns left out keep their value (or the default in a new row)"),
+        values: z.record(z.string(), z.any()).optional().describe("Column name -> value; columns left out keep their value (or the default in a new row)"),
       })).optional().describe("write: rows to add or change"),
       remove: z.array(z.string()).optional().describe("write: row names to remove"),
       replace: z.boolean().optional().describe("write: true = `rows` are all the rows of the table (default false)"),
