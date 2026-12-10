@@ -68,6 +68,10 @@ describe("widget text", () => {
     expect(await names()).toMatch(/3C 3A/);
     ok(await write(bp, "Root\n  New1\ndelete B"));
     expect(await names()).toBe("0Root 1Title 1Box 2Rows 3C 3A 1New1");
+    ok(await write(bp, "Box\n  A\nRoot\n  Rows")); // the Size Box trades its only child
+    expect(await names()).toBe("0Root 1Title 1Box 2A 1New1 1Rows 2C");
+    ok(await write(bp, "Box\n  Rows\n    C\n    A"));
+    expect(await names()).toBe("0Root 1Title 1Box 2Rows 3C 3A 1New1");
     ok(await write(bp, "Outer: Overlay\n  Root"));
     expect(await names()).toBe("0Outer 1Root 2Title 2Box 3Rows 4C 4A 2New1");
     ok(await write(bp, LAYOUT, { mode: "replace" }));

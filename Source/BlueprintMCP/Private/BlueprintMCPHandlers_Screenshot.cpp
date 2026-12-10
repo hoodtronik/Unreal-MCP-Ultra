@@ -1395,7 +1395,9 @@ namespace
 
 			const FVector2D Size(Request.Width, Request.Height);
 			FWidgetRenderer Renderer(/*bUseGammaCorrection=*/true);
-			TStrongObjectPtr<UTextureRenderTarget2D> Target(FWidgetRenderer::CreateTargetFor(Size, TF_Bilinear, /*bUseGammaCorrection=*/true));
+			// CLAUDE-NOTE: the renderer already writes sRGB values, so the target must store them as they are. With "true"
+			// here as well every mid tone is encoded twice (grey 63 came out as 136); pure colours hide the mistake.
+			TStrongObjectPtr<UTextureRenderTarget2D> Target(FWidgetRenderer::CreateTargetFor(Size, TF_Bilinear, /*bUseGammaCorrection=*/false));
 			Renderer.DrawWidget(Target.Get(), Scene, Request.Scale, Size, 0.f);
 
 			if (!Request.Animation.IsEmpty())

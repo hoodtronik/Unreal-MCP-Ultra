@@ -125,20 +125,23 @@ f = unreal.ARFilter(class_paths=[unreal.TopLevelAssetPath('/Script/UMGEditor', '
 for a in r.get_assets(f):
     if not str(a.package_name).startswith('/Game/'): print('WBP=' + str(a.package_name))`);
 const paths = [...new Set([...found.matchAll(/WBP=([\w/.-]+)/g)].map((m) => m[1]))];
-let same = 0, copied = 0, empty = 0;
+// What a copy cannot have: function bindings (shown as notes) and the same localization keys.
+const plain = (t) => t.replace(/  \/\/ .*$/gm, "").replace(/NSLOCTEXT\("[^"]*", "[^"]*", /g, "NSLOCTEXT(");
+let same = 0, copied = 0, empty = 0, n = 0;
 for (const path of paths) {
   const t = await layout(path);
   if (!t.trim() || t.startsWith("Error")) { empty++; if (t.startsWith("Error")) console.log(`     ${path}: ${t}`); continue; }
   const r = await call("write_widget_text", { blueprint: path, text: t, mode: "replace", dryRun: true });
   if (/No change/.test(r.t)) same++;
   else check(`${path} reads and writes back unchanged`, false, r.t);
-  const c = await create(`WBP_C${copied}_${T}`);
+  const c = await create(`WBP_C${n++}_${T}`);
   const w = await call("write_widget_text", { blueprint: c, text: t, mode: "replace" });
   const back = await layout(c);
-  if (!w.err && back === t) copied++;
+  if (!w.err && plain(back) === plain(t)) copied++;
   else {
-    const a = t.split("\n"), b = back.split("\n"), i = a.findIndex((l, k) => l !== b[k]);
-    check(`copy of ${path}`, false, w.err ? w.t : `${a[i]}\n${b[i]}`);
+    const a = plain(t).split("\n"), b = plain(back).split("\n"), i = a.findIndex((l, k) => l !== b[k]);
+    const at = [...(a[i] ?? "")].findIndex((ch, k) => ch !== b[i]?.[k]);
+    check(`copy of ${path}`, false, w.err ? w.t : `line ${i + 1}: ${a[i]?.slice(0, 60)}\n  ...${a[i]?.slice(Math.max(0, at - 80), at + 120)}\n  ...${b[i]?.slice(Math.max(0, at - 80), at + 120)}`);
   }
 }
 check(`${paths.length} plugin Widget Blueprints: ${same} unchanged by their own text, ${copied} copied exactly, ${empty} empty`, paths.length > 0 && same === paths.length - empty);

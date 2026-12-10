@@ -8,6 +8,7 @@ import { registerGraphTools } from "./tools/graphs.js";
 import { registerBuildGraphTools } from "./tools/build-graph.js";
 import { registerGraphTextTools } from "./tools/graph-text.js";
 import { registerWidgetTextTools } from "./tools/widget-text.js";
+import { registerAudioTools } from "./tools/audio.js";
 import { registerInterfaceTools } from "./tools/interfaces.js";
 import { registerDispatcherTools } from "./tools/dispatchers.js";
 import { registerComponentTools } from "./tools/components.js";
@@ -125,6 +126,7 @@ export const TOOL_REGISTRATIONS: ToolRegistration[] = [
   { register: registerBuildGraphTools, category: "Blueprint Graph Batch-Build" },
   { register: registerGraphTextTools, category: "Blueprint Graph as Text" },
   { register: registerWidgetTextTools, category: "Widget Blueprint as Text" },
+  { register: registerAudioTools, category: "Audio and MetaSound" },
   { register: registerInterfaceTools, category: "Blueprint Interfaces" },
   { register: registerDispatcherTools, category: "Blueprint Event Dispatchers" },
   { register: registerComponentTools, category: "Blueprint Components" },

@@ -46,6 +46,12 @@ describe("widget text", () => {
     }
   });
 
+  it("quotes property names with spaces", () => {
+    const t = formatWidgetText([{ name: "A", class: "/Game/W", depth: 0, props: { "In Text": "x y", "Is On?": "True" } }]);
+    expect(t).toBe('A: /Game/W("In Text"="x y", "Is On?"=True)');
+    expect(parseWidgetText(t).widgets[0].props).toEqual({ "In Text": "x y", "Is On?": "True" });
+  });
+
   it("prints a tree that parses back", () => {
     const t = formatWidgetText([
       { name: "Root", class: "CanvasPanel", depth: 0, props: {} },

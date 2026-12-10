@@ -66,7 +66,9 @@ class Reader {
     const out: Record<string, string> = {};
     if (this.take(")")) return out;
     do {
-      const name = this.match(/^[A-Za-z_]\w*/) ?? this.fail(`expected Property=value, found "${this.s.slice(this.i, this.i + 20)}"`);
+      this.space();
+      // Variables of a Widget Blueprint may have spaces in their name: "In Text"=hello
+      const name = this.s[this.i] === '"' ? this.quoted() : this.match(/^[A-Za-z_]\w*/) ?? this.fail(`expected Property=value, found "${this.s.slice(this.i, this.i + 20)}"`);
       if (!this.take("=")) this.fail(`expected = after ${name}`);
       if (name in out) this.fail(`${name} is given twice`);
       this.space();
@@ -129,12 +131,13 @@ function isStruct(v: string): boolean {
   }
 }
 
+const quote = (v: string) => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`;
+
 export function formatValue(v: string): string {
-  if (/^[\w.+-][\w.+\-/:]*$/.test(v) || isStruct(v)) return v;
-  return `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`;
+  return /^[\w.+-][\w.+\-/:]*$/.test(v) || isStruct(v) ? v : quote(v);
 }
 
-const values = (v?: Record<string, string>) => Object.entries(v ?? {}).map(([k, x]) => `${k}=${formatValue(x)}`).join(", ");
+const values = (v?: Record<string, string>) => Object.entries(v ?? {}).map(([k, x]) => `${/^[A-Za-z_]\w*$/.test(k) ? k : quote(k)}=${formatValue(x)}`).join(", ");
 
 export function formatWidgetText(widgets: SpecWidget[]): string {
   return widgets.map((w) => {

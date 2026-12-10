@@ -498,7 +498,7 @@ namespace BPMCPWidgetText
 				{
 					TSharedRef<FJsonObject> T = MakeShared<FJsonObject>();
 					const bool bSlot = Bound && !Bound->SlotWidgetName.IsNone();
-					T->SetStringField(TEXT("widget"), !Bound ? FString(TEXT("(missing)")) : Bound->bIsRootWidget ? FString(TEXT("self")) : (bSlot ? Bound->SlotWidgetName : Bound->WidgetName).ToString());
+					T->SetStringField(TEXT("widget"), !Bound ? FString(TEXT("(missing)")) : Bound->bIsRootWidget ? FString(TEXT("self")) : Bound->WidgetName.ToString());
 					const UMovieScenePropertyTrack* PropertyTrack = Cast<UMovieScenePropertyTrack>(Track);
 					T->SetStringField(TEXT("property"), (bSlot ? FString(TEXT("Slot.")) : FString()) + (PropertyTrack ? PropertyTrack->GetPropertyPath().ToString() : Track->GetClass()->GetName()));
 					const TArrayView<const TCHAR*> Names = ChannelsOf(Track);
@@ -548,6 +548,20 @@ namespace BPMCPWidgetText
 		All->SetArrayField(TEXT("variables"), Strings(Names));
 		All->SetNumberField(TEXT("bindings"), BP->Bindings.Num());
 		return All;
+	}
+
+	/**
+	 * Put back values that an undo did not.
+	 * CLAUDE-NOTE: CommonUI's text block leaves its font and colour out when it is serialized, because it takes them
+	 * from its style again on load. Undo serializes too, but does not load, so it ends with a magenta font-less text.
+	 */
+	void Repair(UWidgetBlueprint* BP, const FJsonValues& Tree)
+	{
+		for (const TSharedPtr<FJsonValue>& V : Tree)
+		{
+			const TSharedPtr<FJsonObject> Spec = V->AsObject();
+			if (UWidget* Widget = BP->WidgetTree->FindWidget(FName(*Spec->GetStringField(TEXT("name"))))) ImportProps(Widget, Spec->GetObjectField(TEXT("props")), /*bReplace=*/true);
+		}
 	}
 
 	void Remember(UWidgetBlueprint* BP)
@@ -797,10 +811,16 @@ namespace BPMCPWidgetText
 		{
 			if (Gone->GetOuter() == Tree) Remove(BP, Gone, Deleted); // else it already went along with its parent
 		}
-		// "Wrap everything in an Overlay": the old top widget is now inside another one, so the top has to be free.
+		// Everything that moves leaves its old place first, so that moves can trade places: wrapping the top widget, or
+		// giving a Size Box another child while its old one goes elsewhere.
 		for (const FItem& Item : Items)
 		{
-			if (Tree->RootWidget == Item.Widget && (!Item.Parent.IsEmpty() || !Item.InSlot.IsNone())) Tree->RootWidget = nullptr;
+			if (Item.bNew || (!bReplace && Item.Parent.IsEmpty() && Item.InSlot.IsNone())) continue;
+			UWidget* Parent = Item.Parent.IsEmpty() ? nullptr : Listed.FindRef(Item.Parent);
+			const FPlace Now = PlaceOf(Tree, Item.Widget);
+			UObject* Holder = Now.Panel ? static_cast<UObject*>(Now.Panel) : Now.Host;
+			UObject* Wanted = Parent || Item.InSlot.IsNone() ? static_cast<UObject*>(Parent) : Tree;
+			if (Holder != Wanted || Now.HostSlot != Item.InSlot) Detach(Tree, Item.Widget);
 		}
 
 		for (const FItem& Item : Items)
@@ -919,17 +939,18 @@ namespace BPMCPWidgetText
 				continue;
 			}
 
-			const FName BoundName = bSelf ? BP->GetFName() : Target->GetFName();
-			const FName SlotOwner = bSlot ? Widget->GetFName() : NAME_None;
+			// For a slot, WidgetName is still the widget; SlotWidgetName only has to be set (see FindRuntimeObject).
+			const FName BoundName = bSelf ? BP->GetFName() : Widget->GetFName();
+			const FName SlotName = bSlot ? Target->GetFName() : NAME_None;
 			FWidgetAnimationBinding* Bound = Anim->AnimationBindings.FindByPredicate([&](const FWidgetAnimationBinding& B)
 			{
-				return bSelf ? B.bIsRootWidget : !B.bIsRootWidget && B.SlotWidgetName == SlotOwner && (bSlot || B.WidgetName == BoundName);
+				return bSelf ? B.bIsRootWidget : !B.bIsRootWidget && B.SlotWidgetName.IsNone() != bSlot && B.WidgetName == BoundName;
 			});
 			if (!Bound)
 			{
 				Bound = &Anim->AnimationBindings.AddDefaulted_GetRef();
 				Bound->WidgetName = BoundName;
-				Bound->SlotWidgetName = SlotOwner;
+				Bound->SlotWidgetName = SlotName;
 				Bound->bIsRootWidget = bSelf;
 				Bound->AnimationGuid = Scene->AddPossessable(bSlot ? WidgetName + TEXT(".Slot") : BoundName.ToString(), Target->GetClass());
 			}
@@ -1020,7 +1041,8 @@ void FBlueprintMCPServer::GuardedWidgetEdit(UWidgetBlueprint* BP, const FString&
 	TArray<FString> ErrorsBefore, Errors, Warnings, Ignored;
 	const bool bWasDirty = BP->GetPackage()->IsDirty();
 	if (BP->Status != BS_UpToDate && BP->Status != BS_UpToDateWithWarnings) BPMCPGraphText::Compile(BP, ErrorsBefore, Ignored);
-	const FString Before = JsonToString(Fingerprint(BP));
+	const TSharedRef<FJsonObject> BeforeSpec = Fingerprint(BP);
+	const FString Before = JsonToString(BeforeSpec);
 	const FGuid PreviousTransaction = GEditor->Trans->GetUndoContext(false).TransactionId;
 
 	TArray<TSharedPtr<FJsonValue>> Problems;
@@ -1045,6 +1067,7 @@ void FBlueprintMCPServer::GuardedWidgetEdit(UWidgetBlueprint* BP, const FString&
 		if (GEditor->Trans->GetUndoContext(false).TransactionId != PreviousTransaction) bRestored = GEditor->UndoTransaction(/*bCanRedo=*/false);
 		if (bChanged)
 		{
+			Repair(BP, BeforeSpec->GetArrayField(TEXT("tree")));
 			TArray<FString> RestoreErrors;
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
 			BPMCPGraphText::Compile(BP, RestoreErrors, Ignored);
