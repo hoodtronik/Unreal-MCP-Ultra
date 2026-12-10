@@ -59,7 +59,7 @@ def _make(spec, prefix, outer, problems, where):
         problems.append("%s: '%s' is not a%s" % (where, name, " trigger (Hold, Pressed, Released, Tap, Pulse, Down)" if base is unreal.InputTrigger
                                                  else " modifier (Negate, DeadZone, Scalar, SwizzleAxis, Smooth)"))
         return None
-    o = unreal.new_object(cls, outer)
+    o = unreal.new_object(cls, outer) if outer else unreal.new_object(cls)  # no outer: a tryout object in the transient package
     for k, v in (spec.get("props") or {}).items():
         try:
             cur = o.get_editor_property(k)
@@ -146,7 +146,7 @@ def input_write(actions, contexts):
             new_actions.add(_pkg(a["path"]))
         for kind, prefix in (("triggers", "InputTrigger"), ("modifiers", "InputModifier")):
             for s in a.get(kind) or []:
-                _make(s, prefix, unreal.get_transient_package(), problems, _pkg(a["path"]))
+                _make(s, prefix, None, problems, _pkg(a["path"]))
     for c in contexts:
         if not _load(c["path"], unreal.InputMappingContext):
             _check_new(c["path"], problems)
@@ -158,7 +158,7 @@ def input_write(actions, contexts):
                 problems.append("%s: '%s' is not a key. Examples: W, SpaceBar, LeftMouseButton, Gamepad_FaceButton_Bottom, Gamepad_Left2D, Mouse2D" % (_pkg(c["path"]), m["key"]))
             for kind, prefix in (("triggers", "InputTrigger"), ("modifiers", "InputModifier")):
                 for s in m.get(kind) or []:
-                    _make(s, prefix, unreal.get_transient_package(), problems, where)
+                    _make(s, prefix, None, problems, where)
     if problems:
         return {"ok": True, "problems": problems}
 

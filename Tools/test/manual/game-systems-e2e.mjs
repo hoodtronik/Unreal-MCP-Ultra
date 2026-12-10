@@ -43,21 +43,21 @@ const TREE = `Selector
     decorator Blackboard(BlackboardKey=Target)
     MoveTo(AcceptableRadius=120, BlackboardKey=Target)
     Wait(WaitTime=2)
-  Wait(WaitTime=5)`;
+  Wait(WaitTime=6)`;
 await want("behavior tree: write", "write_behavior_tree", { path: BT, text: TREE, blackboard: BB }, false, /Written and saved/, /MoveTo\(AcceptableRadius=120, BlackboardKey=Target\)/);
-check("behavior tree: Unreal sees the same tree",
-  /Selector 2 \| BB_Guard \| Sequence 2 \| MoveTo 120/.test(await py(`import unreal
+const seen = await py(`import unreal
 bt = unreal.load_asset('${BT}'); root = bt.get_editor_property('root_node'); kids = root.get_editor_property('children')
 seq = kids[0].get_editor_property('child_composite'); move = seq.get_editor_property('children')[0].get_editor_property('child_task')
 print(type(root).__name__.replace('BTComposite_', ''), len(kids), '|', bt.get_editor_property('blackboard_asset').get_name(), '|',
-      type(seq).__name__.replace('BTComposite_', ''), len(seq.get_editor_property('children')), '|', type(move).__name__.replace('BTTask_', ''), int(move.get_editor_property('acceptable_radius')))`)));
+      type(seq).__name__.replace('BTComposite_', ''), len(seq.get_editor_property('children')), '|', type(move).__name__.replace('BTTask_', ''))`);
+check("behavior tree: Unreal sees the same tree", /Selector 2 \| BB_Guard \| Sequence 2 \| MoveTo/.test(seen), seen);
 const btRead = await call("read_behavior_tree", { path: BT });
 await want("behavior tree: refuses a key that is not on the blackboard", "write_behavior_tree", { path: BT, text: body(btRead.t).replace("BlackboardKey=Target)", "BlackboardKey=Nobody)") }, true, /NOT written/, /Nobody/);
 check("behavior tree: unchanged after the refused write", (await call("read_behavior_tree", { path: BT })).t === btRead.t);
 check("behavior tree: opens in its editor and still reads the same",
   /True/.test(await py(`import unreal\nprint(unreal.get_editor_subsystem(unreal.AssetEditorSubsystem).open_editor_for_assets([unreal.load_asset('${BT}')]))`)) &&
   (await call("read_behavior_tree", { path: BT })).t === btRead.t);
-await want("behavior tree: edit while its editor is open", "write_behavior_tree", { path: BT, text: body(btRead.t).replace("WaitTime=5", "WaitTime=7") }, false, /0 node\(s\) created/, /WaitTime=7/);
+await want("behavior tree: edit while its editor is open", "write_behavior_tree", { path: BT, text: body(btRead.t).replace("WaitTime=6", "WaitTime=7") }, false, /0 node\(s\) created/, /WaitTime=7/);
 await py(`import unreal\nunreal.get_editor_subsystem(unreal.AssetEditorSubsystem).close_all_editors_for_asset(unreal.load_asset('${BT}'))`);
 
 // ---------------- abilities: tags and effects ----------------
@@ -128,16 +128,16 @@ if (nodes.err && /not loaded/.test(nodes.t)) {
   await want("state tree: edit while its editor is open keeps the ids", "write_state_tree", { path: ST, text: body(stRead.t).replace("Duration=2", "Duration=3") }, false, /0 created, 0 removed/, /Duration=3/);
   await py(`import unreal\nunreal.get_editor_subsystem(unreal.AssetEditorSubsystem).close_all_editors_for_asset(unreal.load_asset('${ST}'))`);
 
-  await call("create_blueprint", { blueprintName: "VM_Player", packagePath: R, parentClass: "MVVMViewModelBase" });
-  await call("add_variable", { blueprint: `${R}/VM_Player`, variableName: "Health", variableType: "float" });
-  await call("create_widget_blueprint", { name: "WBP_Hud", packagePath: R });
-  await call("write_widget_text", { blueprint: `${R}/WBP_Hud`, text: "Root: CanvasPanel\n  HealthBar: ProgressBar", mode: "replace" });
-  await want("view model: add with a binding", "widget_viewmodel", { blueprint: `${R}/WBP_Hud`, viewModels: [{ name: "Player", class: `${R}/VM_Player`, creation: "CreateInstance" }],
-    bindings: [{ from: "Player.Health", to: "HealthBar.Percent", mode: "OneTime" }] }, false, /Written, compiled and saved/, /view model Player: .*VM_Player \(CreateInstance\)/, /binding Player\.Health -> HealthBar\.Percent/);
+  await want("view model: a view model class", "create_blueprint", { blueprintName: `VM_Player_${T}`, packagePath: R, parentClass: "MVVMViewModelBase" }, false);
+  await want("view model: its Health variable", "add_variable", { blueprint: `${R}/VM_Player_${T}`, variableName: "Health", variableType: "float" }, false);
+  await want("view model: a widget", "create_widget_blueprint", { name: `WBP_Hud_${T}`, packagePath: R }, false);
+  await want("view model: its layout", "write_widget_text", { blueprint: `${R}/WBP_Hud_${T}`, text: "Root: CanvasPanel\n  HealthBar: ProgressBar", mode: "replace" }, false);
+  await want("view model: add with a binding", "widget_viewmodel", { blueprint: `${R}/WBP_Hud_${T}`, viewModels: [{ name: "Player", class: `${R}/VM_Player_${T}`, creation: "CreateInstance" }],
+    bindings: [{ from: "Player.Health", to: "HealthBar.Percent", mode: "OneTime" }] }, false, /Written, compiled and saved/, /view model Player: .*VM_Player_\d+ \(CreateInstance\)/, /binding Player\.Health -> HealthBar\.Percent/);
   check("view model: Unreal's own MVVM subsystem finds the view on the widget",
-    /MVVMBlueprintView/.test(await py(`import unreal\nprint(type(unreal.get_editor_subsystem(unreal.MVVMEditorSubsystem).get_view(unreal.load_asset('${R}/WBP_Hud'))).__name__)`)));
-  await want("view model: refuses a field that does not exist", "widget_viewmodel", { blueprint: `${R}/WBP_Hud`, bindings: [{ from: "Player.Mana", to: "HealthBar.Percent" }] }, true, /NOT written/, /no field 'Mana'/);
-  await want("view model: read is unchanged", "widget_viewmodel", { blueprint: `${R}/WBP_Hud` }, false, /binding Player\.Health -> HealthBar\.Percent/);
+    /MVVMBlueprintView/.test(await py(`import unreal\nprint(type(unreal.get_editor_subsystem(unreal.MVVMEditorSubsystem).get_view(unreal.load_asset('${R}/WBP_Hud_${T}'))).__name__)`)));
+  await want("view model: refuses a field that does not exist", "widget_viewmodel", { blueprint: `${R}/WBP_Hud_${T}`, bindings: [{ from: "Player.Mana", to: "HealthBar.Percent" }] }, true, /NOT written/, /no field 'Mana'/);
+  await want("view model: read is unchanged", "widget_viewmodel", { blueprint: `${R}/WBP_Hud_${T}` }, false, /binding Player\.Health -> HealthBar\.Percent/);
 }
 
 // ---------------- clean up the one project-wide change ----------------

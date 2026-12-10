@@ -327,8 +327,16 @@ FString FBlueprintMCPServer::HandleGameplayTags(const FString& Body)
 		else if (!bExplicit || Sources.Num() == 0) Why = FString::Printf(TEXT("'%s' only exists because longer tags start with it. Change those instead"), *Tag);
 		else if (Action == TEXT("remove"))
 		{
-			bDone = Editor.DeleteTagFromINI(Manager.FindTagNode(Name));
-			if (!bDone) Why = FString::Printf(TEXT("'%s' could not be removed: it is still used by assets, or it is defined in C++ or in another plugin"), *Tag);
+			// CLAUDE-NOTE: asked here, because DeleteTagFromINI only refuses a used tag by way of a dialog, and with no
+			// dialog (unattended, commandlet) it deletes. Seen live on 5.8: a tag granted by a saved effect was removed.
+			TArray<FAssetIdentifier> Users;
+			FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get().GetReferencers(
+				FAssetIdentifier(FGameplayTag::StaticStruct(), Name), Users, UE::AssetRegistry::EDependencyCategory::SearchableName);
+			TArray<FString> Names;
+			for (const FAssetIdentifier& User : Users) if (Names.Num() < 10) Names.Add(User.PackageName.ToString());
+			if (Users.Num()) Why = FString::Printf(TEXT("'%s' is still used by %d asset(s): %s. Change those first"), *Tag, Users.Num(), *FString::Join(Names, TEXT(", ")));
+			else bDone = Editor.DeleteTagFromINI(Manager.FindTagNode(Name));
+			if (!bDone && Why.IsEmpty()) Why = FString::Printf(TEXT("'%s' could not be removed: it is still used by assets, or it is defined in C++ or in another plugin"), *Tag);
 		}
 		else
 		{
