@@ -82,7 +82,14 @@ public class BlueprintMCP : ModuleRules
 			"AudioExtensions",
 			"MetasoundEngine",
 			"MetasoundFrontend",
-			"MetasoundGraphCore"
+			"MetasoundGraphCore",
+			// CLAUDE-NOTE (2026-12-10): behavior trees, blackboards and gameplay tags (BlueprintMCPHandlers_BehaviorTree.cpp,
+			// _GameSystems.cpp). All engine modules or on by default. Gameplay effects need no module: they go through reflection.
+			"AIModule",
+			"AIGraph",
+			"BehaviorTreeEditor",
+			"GameplayTags",
+			"GameplayTagsEditor"
 		});
 	}
 }

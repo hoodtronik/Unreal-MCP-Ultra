@@ -1,4 +1,5 @@
 #include "BlueprintMCPServer.h"
+#include "BlueprintMCPPropertyText.h"
 #include "Animation/MovieScene2DTransformTrack.h"
 #include "Animation/MovieSceneMarginTrack.h"
 #include "Animation/WidgetAnimation.h"
@@ -15,7 +16,6 @@
 #include "Editor.h"
 #include "Editor/Transactor.h"
 #include "Kismet2/BlueprintEditorUtils.h"
-#include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
 #include "MovieScene.h"
@@ -23,12 +23,8 @@
 #include "Styling/SlateColor.h"
 #include "Tracks/MovieSceneColorTrack.h"
 #include "Tracks/MovieSceneFloatTrack.h"
-#include "UObject/PropertyIterator.h"
 #include "UObject/UObjectIterator.h"
 #include "WidgetBlueprint.h"
-#if __has_include("Misc/StringOutputDevice.h") // in UnrealString.h on 5.6
-#include "Misc/StringOutputDevice.h"
-#endif
 
 // ============================================================
 // Widget text + widget animations: a whole UMG layout read and written as one spec.
@@ -48,165 +44,14 @@ namespace BPMCPGraphText
 
 namespace BPMCPWidgetText
 {
+	using namespace BPMCPPropertyText;
 	using FJsonValues = TArray<TSharedPtr<FJsonValue>>;
-
-	const FName IsVariableName(TEXT("bIsVariable"));
 
 	FJsonValues Strings(const TArray<FString>& In)
 	{
 		FJsonValues Out;
 		for (const FString& S : In) Out.Add(MakeShared<FJsonValueString>(S));
 		return Out;
-	}
-
-	// ---------------- properties ----------------
-
-	/** What the designer's Details panel would let a person change, plus "Is Variable". */
-	bool IsTextProperty(const FProperty* Prop)
-	{
-		if (Prop->ArrayDim != 1) return false;
-		if (Prop->GetFName() == IsVariableName) return true;
-		return Prop->HasAnyPropertyFlags(CPF_Edit)
-			&& !Prop->HasAnyPropertyFlags(CPF_Transient | CPF_EditConst | CPF_DisableEditOnTemplate | CPF_InstancedReference | CPF_ContainsInstancedReference | CPF_Deprecated)
-			&& !Prop->IsA<FDelegateProperty>() && !Prop->IsA<FMulticastDelegateProperty>();
-	}
-
-	/** The checkbox drawn in front of an optional value (Size Box "Width Override"), or null. */
-	const FBoolProperty* ToggleOf(const FProperty* Prop)
-	{
-		const FString Condition = Prop->GetMetaData(TEXT("EditCondition"));
-		const FBoolProperty* Toggle = Condition.IsEmpty() || !Prop->GetOwnerClass() ? nullptr : FindFProperty<FBoolProperty>(Prop->GetOwnerClass(), *Condition);
-		return Toggle && Toggle->HasMetaData(TEXT("InlineEditConditionToggle")) ? Toggle : nullptr;
-	}
-
-	/** "48.000000" -> "48", but never inside quotes. */
-	FString TrimZeros(const FString& In)
-	{
-		FString Out;
-		bool bQuoted = false;
-		for (int32 i = 0; i < In.Len(); ++i)
-		{
-			const TCHAR C = In[i];
-			if (C == TEXT('"') && (i == 0 || In[i - 1] != TEXT('\\'))) bQuoted = !bQuoted;
-			if (bQuoted || C != TEXT('.') || i == 0 || !FChar::IsDigit(In[i - 1]))
-			{
-				Out.AppendChar(C);
-				continue;
-			}
-			int32 End = i + 1;
-			while (End < In.Len() && FChar::IsDigit(In[End])) ++End;
-			int32 Last = End;
-			while (Last > i + 1 && In[Last - 1] == TEXT('0')) --Last;
-			if (Last > i + 1) Out += In.Mid(i, Last - i);
-			i = End - 1;
-		}
-		return Out;
-	}
-
-	FString ExportValue(const FProperty* Prop, const UObject* Object, const UObject* Defaults)
-	{
-		FString Out;
-		const void* Value = Prop->ContainerPtrToValuePtr<void>(Object);
-		if (const FTextProperty* Text = CastField<FTextProperty>(Prop))
-		{
-			// Only the words: its localization key is kept for as long as the words stay the same (ImportProps).
-			const FText Words = Text->GetPropertyValue(Value);
-			if (!Words.IsFromStringTable()) return Words.ToString();
-		}
-		// Structs are written as their difference from the default. Containers are not: items would be compared with the
-		// default's item at the same index, and reading that back would need those items to be there already.
-		const void* Delta = Prop->IsA<FStructProperty>() ? Prop->ContainerPtrToValuePtr<void>(Defaults) : nullptr;
-		Prop->ExportTextItem_Direct(Out, Value, Delta, const_cast<UObject*>(Object), PPF_None);
-		return Prop->IsA<FNumericProperty>() || Out.StartsWith(TEXT("(")) ? TrimZeros(Out) : Out;
-	}
-
-	TSharedRef<FJsonObject> ExportProps(const UObject* Object)
-	{
-		TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
-		const UObject* Defaults = Object->GetClass()->GetDefaultObject();
-		for (TFieldIterator<FProperty> It(Object->GetClass()); It; ++It)
-		{
-			const FProperty* Prop = *It;
-			if (!IsTextProperty(Prop) || Prop->Identical_InContainer(Object, Defaults)) continue;
-			Out->SetStringField(Prop->GetName(), ExportValue(Prop, Object, Defaults));
-			// Writing an optional value ticks its checkbox, so one that is set but unticked has to say so.
-			const FBoolProperty* Toggle = ToggleOf(Prop);
-			if (Toggle && !Toggle->GetPropertyValue_InContainer(Object)) Out->SetStringField(Toggle->GetName(), TEXT("False"));
-		}
-		return Out;
-	}
-
-	FString ListProps(const UClass* Class)
-	{
-		TArray<FString> Names;
-		for (TFieldIterator<FProperty> It(Class); It; ++It)
-		{
-			if (IsTextProperty(*It)) Names.Add(It->GetName());
-		}
-		Names.Sort();
-		return FString::Join(Names, TEXT(", "));
-	}
-
-	FString ImportValue(const FProperty* Prop, UObject* Object, const FString& Value)
-	{
-		void* Address = Prop->ContainerPtrToValuePtr<void>(Object);
-		const FTextProperty* Text = CastField<FTextProperty>(Prop);
-		if (Text && !Value.StartsWith(TEXT("NSLOCTEXT(")) && !Value.StartsWith(TEXT("INVTEXT(")) && !Value.StartsWith(TEXT("LOCTABLE(")))
-		{
-			Text->SetPropertyValue(Address, FText::AsCultureInvariant(Value));
-			return FString();
-		}
-		// CLAUDE-NOTE: Unreal skips an unknown struct member and only logs it, and only when LogExec is verbose. Without
-		// this a misspelt member reports success and does nothing. So: make it speak, and count any word as a failure.
-		LOG_SCOPE_VERBOSITY_OVERRIDE(LogExec, ELogVerbosity::Verbose);
-		FStringOutputDevice Complaints;
-		const TCHAR* End = Prop->ImportText_Direct(*Value, Address, Object, PPF_None, &Complaints);
-		while (End && FChar::IsWhitespace(*End)) ++End;
-		if (End && !*End && Complaints.IsEmpty()) return FString();
-		return FString::Printf(TEXT("'%s' is not a valid %s%s%s"), *Value, *Prop->GetCPPType(),
-			Complaints.IsEmpty() ? TEXT("") : TEXT(": "), *Complaints.TrimStartAndEnd());
-	}
-
-	/** Set values on a widget or slot. bReplace: what is not mentioned goes back to the class default. */
-	FString ImportProps(UObject* Object, const TSharedPtr<FJsonObject>& Props, bool bReplace)
-	{
-		const UClass* Class = Object->GetClass();
-		const UObject* Defaults = Class->GetDefaultObject();
-		TMap<const FProperty*, FString> Values;
-		TArray<FString> Bad;
-		if (Props.IsValid())
-		{
-			for (const auto& Pair : Props->Values)
-			{
-				const FString Name(*Pair.Key);
-				const FProperty* Prop = Class->FindPropertyByName(FName(*Name));
-				if (Prop && IsTextProperty(Prop)) Values.Add(Prop, Pair.Value->AsString());
-				else Bad.Add(FString::Printf(TEXT("%s has no property '%s'. It has: %s"), *Class->GetName(), *Name, *ListProps(Class)));
-			}
-		}
-		if (Bad.Num()) return FString::Join(Bad, TEXT("; "));
-		// CLAUDE-NOTE: a value that already reads the same is not touched at all. Its text is not all of it: a localization
-		// key, and any digits after the sixth decimal, would be lost by writing it back.
-		TSet<const FProperty*> Same;
-		for (const auto& Pair : Values)
-		{
-			if (ExportValue(Pair.Key, Object, Defaults).Equals(Pair.Value, ESearchCase::CaseSensitive)) Same.Add(Pair.Key);
-		}
-		if (bReplace)
-		{
-			for (TFieldIterator<FProperty> It(Class); It; ++It)
-			{
-				if (IsTextProperty(*It) && !Same.Contains(*It)) It->CopyCompleteValue_InContainer(Object, Defaults);
-			}
-		}
-		for (const auto& Pair : Values)
-		{
-			const FString Why = Same.Contains(Pair.Key) ? FString() : ImportValue(Pair.Key, Object, Pair.Value);
-			if (!Why.IsEmpty()) Bad.Add(FString::Printf(TEXT("%s: %s"), *Pair.Key->GetName(), *Why));
-			const FBoolProperty* Toggle = ToggleOf(Pair.Key);
-			if (Toggle && !Values.Contains(Toggle)) Toggle->SetPropertyValue_InContainer(Object, true);
-		}
-		return FString::Join(Bad, TEXT("; "));
 	}
 
 	// ---------------- tree ----------------
@@ -246,26 +91,10 @@ namespace BPMCPWidgetText
 		else if (Tree->RootWidget == Widget) Tree->RootWidget = nullptr;
 	}
 
-	/** Native classes by name, Widget Blueprints by asset path. */
-	FString ClassLabel(const UClass* Class)
-	{
-		return Class->ClassGeneratedBy ? Class->GetOutermost()->GetName() : Class->GetName();
-	}
-
 	UClass* FindWidgetClass(const FString& Label, FString& Why)
 	{
-		UClass* Class = nullptr;
-		if (Label.Contains(TEXT("/")))
-		{
-			const FString Package = FPackageName::ObjectPathToPackageName(Label);
-			Class = LoadObject<UClass>(nullptr, *(Package + TEXT(".") + FPackageName::GetShortName(Package) + TEXT("_C")), nullptr, LOAD_NoWarn | LOAD_Quiet);
-		}
-		else
-		{
-			Class = FindFirstObject<UClass>(*Label, EFindFirstObjectOptions::NativeFirst);
-			if ((!Class || !Class->IsChildOf<UWidget>()) && Label.StartsWith(TEXT("U"))) Class = FindFirstObject<UClass>(*Label.Mid(1), EFindFirstObjectOptions::NativeFirst);
-		}
-		if (!Class || !Class->IsChildOf<UWidget>())
+		UClass* Class = FindClass(Label, UWidget::StaticClass());
+		if (!Class)
 		{
 			Why = FString::Printf(TEXT("'%s' is not a widget class. Use a native name (CanvasPanel, Overlay, VerticalBox, HorizontalBox, GridPanel, SizeBox, ScaleBox, Border, ")
 				TEXT("ScrollBox, WidgetSwitcher, TextBlock, RichTextBlock, Image, Button, ProgressBar, Slider, CheckBox, EditableTextBox, ComboBoxString, Spacer, NamedSlot) ")
@@ -936,7 +765,7 @@ namespace BPMCPWidgetText
 				for (TFieldIterator<FProperty> It(Target->GetClass()); It; ++It)
 				{
 					FTrackKind Ignored;
-					if (IsTextProperty(*It) && KindOf(*It, It->ContainerPtrToValuePtr<void>(Target), Ignored)) Usable.Add(It->GetName());
+					if (IsTextProperty(*It, EScope::Template) && KindOf(*It, It->ContainerPtrToValuePtr<void>(Target), Ignored)) Usable.Add(It->GetName());
 				}
 				Problems.Add(nullptr, FString::Printf(TEXT("%s: %s. Can be animated here: %s"), *Label, Prop ? TEXT("this kind of value cannot be animated") : TEXT("no such property"), *FString::Join(Usable, TEXT(", "))));
 				continue;

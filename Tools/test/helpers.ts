@@ -12,13 +12,14 @@ import { TEST_BASE_URL } from "./bootstrap.js";
 export async function ueGet(
   endpoint: string,
   params: Record<string, string> = {},
+  timeoutMs = 30_000,
 ): Promise<any> {
   const url = new URL(endpoint, TEST_BASE_URL);
   for (const [k, v] of Object.entries(params)) {
     if (v) url.searchParams.set(k, v);
   }
   const resp = await fetch(url.toString(), {
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   return resp.json();
 }

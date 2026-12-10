@@ -1,0 +1,37 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1",
+	"FriendlyName": "Blueprint MCP - Game Systems",
+	"Description": "Optional StateTree and view model (MVVM) endpoints for BlueprintMCP: StateTrees as text, view models and bindings of Widget Blueprints. Switches on the StateTree, GameplayStateTree and ModelViewViewModel plugins. Install as a SIBLING of BlueprintMCP (Plugins/BlueprintMCPGameSystems).",
+	"Category": "Editor",
+	"CreatedBy": "",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "BlueprintMCPGameSystems",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "BlueprintMCP",
+			"Enabled": true
+		},
+		{
+			"Name": "StateTree",
+			"Enabled": true
+		},
+		{
+			"Name": "GameplayStateTree",
+			"Enabled": true
+		},
+		{
+			"Name": "ModelViewViewModel",
+			"Enabled": true
+		}
+	]
+}

@@ -36,6 +36,15 @@ const POSESEARCH_REGISTRATION_CPP = path.resolve(
   "Private",
   "BlueprintMCPPoseSearchModule.cpp",
 );
+// CLAUDE-NOTE (2026-12-10): and the optional game systems plugin (StateTree, view models; GameSystemsExt/).
+const GAMESYSTEMS_REGISTRATION_CPP = path.resolve(
+  PLUGIN_ROOT,
+  "GameSystemsExt",
+  "Source",
+  "BlueprintMCPGameSystems",
+  "Private",
+  "BlueprintMCPGameSystemsModule.cpp",
+);
 
 const ROUTE_RE = /\/api\/[a-zA-Z0-9-]+/g;
 
@@ -74,7 +83,7 @@ describe("TS/C++ route parity", () => {
   );
 
   // External endpoints: Add(TEXT("/api/riot-spawn"), TEXT("riot-spawn"), ...)
-  const riotSource = [RIOT_REGISTRATION_CPP, POSESEARCH_REGISTRATION_CPP]
+  const riotSource = [RIOT_REGISTRATION_CPP, POSESEARCH_REGISTRATION_CPP, GAMESYSTEMS_REGISTRATION_CPP]
     .filter((f) => fs.existsSync(f))
     .map((f) => fs.readFileSync(f, "utf-8"))
     .join("\n");

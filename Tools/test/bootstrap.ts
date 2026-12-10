@@ -60,8 +60,14 @@ export function generateTempProject(): string {
   const uproject = {
     FileVersion: 3,
     EngineAssociation: engineVersion,
-    Plugins: [{ Name: "BlueprintMCP", Enabled: true }],
+    // CLAUDE-NOTE: GameplayAbilities is here so that gameplay_effect is tested for real; the plugin itself does not need it.
+    Plugins: [{ Name: "BlueprintMCP", Enabled: true }, { Name: "GameplayAbilities", Enabled: true }],
   };
+  // CLAUDE-NOTE (2026-12-10): the optional game systems plugin (StateTree, view models) is tested when it has been
+  // built for this engine; state-tree.test.ts skips itself when its routes are missing.
+  const gameSystems = path.join(PLUGIN_ROOT, "GameSystemsExt");
+  const withGameSystems = fs.existsSync(path.join(gameSystems, "Binaries", "Win64", "UnrealEditor-BlueprintMCPGameSystems.dll"));
+  if (withGameSystems) uproject.Plugins.push({ Name: "BlueprintMCPGameSystems", Enabled: true });
   fs.writeFileSync(
     path.join(dir, "TestProject.uproject"),
     JSON.stringify(uproject, null, "\t") + "\n",
@@ -79,6 +85,10 @@ export function generateTempProject(): string {
   execSync(`cmd /c mklink /J "${junctionTarget}" "${PLUGIN_ROOT}"`, {
     stdio: "ignore",
   });
+
+  if (withGameSystems) {
+    execSync(`cmd /c mklink /J "${path.join(pluginsDir, "BlueprintMCPGameSystems")}" "${gameSystems}"`, { stdio: "ignore" });
+  }
 
   tempDir = dir;
   console.log(`[bootstrap] Temp project created at ${dir}`);
@@ -270,6 +280,18 @@ export function cleanupTempProject(): void {
   try {
     execSync(`cmd /c rmdir "${junctionPath}"`, { stdio: "ignore" });
   } catch { /* may already be gone */ }
+  // CLAUDE-NOTE: the same for the optional game systems plugin; never let the recursive delete below see a junction.
+  const gameSystemsJunction = path.join(tempDir, "Plugins", "BlueprintMCPGameSystems");
+  if (fs.existsSync(gameSystemsJunction)) {
+    try {
+      execSync(`cmd /c rmdir "${gameSystemsJunction}"`, { stdio: "ignore" });
+    } catch { /* checked below */ }
+    if (fs.existsSync(gameSystemsJunction)) {
+      console.error(`[bootstrap] Warning: could not unlink ${gameSystemsJunction}; leaving ${tempDir} in place`);
+      tempDir = null;
+      return;
+    }
+  }
 
   // Remove the rest of the temp directory
   try {

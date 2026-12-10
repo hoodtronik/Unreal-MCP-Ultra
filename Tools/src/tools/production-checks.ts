@@ -56,6 +56,22 @@ function p4(args: string[], cwd: string, input?: string): Promise<string> {
   });
 }
 
+/** Connection arguments for p4 as the editor has them, or null when nothing is saved. */
+function p4Connection(c: any): string[] | null {
+  if (/^true$/i.test(c.p4.UseP4Config ?? "")) return [];
+  return c.p4.Port && c.p4.UserName && c.p4.Workspace ? ["-p", c.p4.Port, "-u", c.p4.UserName, "-c", c.p4.Workspace] : null;
+}
+
+/** Who has files open elsewhere, from `p4 -ztag opened -a`: depot file -> "user @ workspace (action)". Exported for tests. */
+export function openedElsewhere(out: string, ownClient: string): Map<string, string> {
+  const by = new Map<string, string[]>();
+  for (const o of parseZtag(out)) {
+    if (!o.depotFile || o.client === ownClient) continue;
+    by.set(o.depotFile, [...(by.get(o.depotFile) ?? []), `${o.user} @ ${o.client} (${o.action})`]);
+  }
+  return new Map([...by].map(([f, who]) => [f, who.join(", ")]));
+}
+
 export interface PerfSummary { frames: number; stats: Record<string, { avg: number; p95: number; max: number }>; work: { avg: number; p95: number; over: number } | null; limiter: string | null }
 
 /** Summarise a CSV profiler file. "work" is the slowest of game/render/GPU per frame, which an fps cap does not hide. Exported for tests. */
@@ -120,9 +136,8 @@ export function registerProductionCheckTools(server: McpServer): void {
         const c = await runPose("sc_connection()", {}, LIBS);
         if (!c.ok) return text(`Error: ${c.error}`, true);
         if (c.provider !== "Perforce") return text(`Error: changelists need Perforce; this editor's source control is '${c.provider}'.`, true);
-        const useCfg = /^true$/i.test(c.p4.UseP4Config ?? "");
-        if (!useCfg && !(c.p4.Port && c.p4.UserName && c.p4.Workspace)) return text("Error: the editor has no saved Perforce server, user and workspace. Connect once from the Revision Control menu.", true);
-        const conn = useCfg ? [] : ["-p", c.p4.Port, "-u", c.p4.UserName, "-c", c.p4.Workspace];
+        const conn = p4Connection(c);
+        if (!conn) return text("Error: the editor has no saved Perforce server, user and workspace. Connect once from the Revision Control menu.", true);
         const run = (args: string[], input?: string) => p4([...conn, ...args], c.project_dir, input);
         try {
           const inf = parseZtag(await run(["-ztag", "info"]))[0] ?? {};
@@ -156,6 +171,22 @@ export function registerProductionCheckTools(server: McpServer): void {
       if (!a.paths) return text(`Error: ${a.action} needs 'paths'.`, true);
       const r = a.action === "status" ? await runPose("sc_status(P['p'])", { p: a.paths }, LIBS) : await runPose("sc_do(P['a'], P['p'])", { a: a.action, p: a.paths }, LIBS);
       if (!r.ok) return text(`Error: ${r.error}`, true);
+      // CLAUDE-NOTE (2026-12-10): the editor reports only "user @ " here. Teams that share one login need the workspace to know who it is.
+      const taken = r.rows.filter((s: any) => s.is_checked_out_other);
+      if (taken.length) {
+        const c = await runPose("sc_connection()", {}, LIBS);
+        const conn = c.ok && c.provider === "Perforce" ? p4Connection(c) : null;
+        const f = await runPose("sc_files(P['p'])", { p: taken.map((s: any) => s.path) }, LIBS);
+        if (conn && f.ok) {
+          try {
+            const own = parseZtag(await p4([...conn, "-ztag", "info"], c.project_dir))[0]?.clientName ?? "";
+            for (const [i, s] of taken.entries()) {
+              const who = openedElsewhere(await p4([...conn, "-ztag", "opened", "-a", p4Escape(f.files[i])], c.project_dir), own);
+              s.other = [...who.values()].join(", ") || s.other;
+            }
+          } catch { /* the editor's own answer stays */ }
+        }
+      }
       const want = (s: any) => a.action === "checkout" ? s.is_checked_out || s.is_added : a.action === "add" ? s.is_added || s.is_source_controlled : true;
       const bad = r.rows.filter((s: any) => !want(s)).length + (r.done === false ? 1 : 0);
       return text([a.action === "status" ? `${r.rows.length} file(s):` : `${a.action}: ${bad ? `NOT fully applied${r.message ? `: ${r.message}` : ""}` : "done and verified"}`,

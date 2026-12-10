@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { meshFlags, meshMismatches, type MeshRow } from "../../src/tools/asset-ops.js";
-import { changeSpec, p4Escape, parseZtag, summarizeCsv } from "../../src/tools/production-checks.js";
+import { changeSpec, openedElsewhere, p4Escape, parseZtag, summarizeCsv } from "../../src/tools/production-checks.js";
 
 const mesh = (o: Partial<MeshRow> = {}): MeshRow => ({ path: "/Game/M", tris: [100], lods: 1, screen: [1], nanite: false, nanite_tris: 0, simple: 1, convex: 0,
   complexity: "default", materials: 1, empty_slots: 0, uvs: 1, size: [1, 1, 1], ...o });
@@ -30,6 +30,11 @@ describe("perforce helpers", () => {
   it("escapes p4 file syntax, percent first", () => expect(p4Escape("F:/a@b#1%*.uasset")).toBe("F:/a%40b%231%25%2A.uasset"));
   it("parses records separated by blank lines, with multi-line values", () =>
     expect(parseZtag("... change 12\r\n... desc first\r\nsecond\r\n\r\n... change 13\r\n... desc x\r\n")).toEqual([{ change: "12", desc: "first\nsecond" }, { change: "13", desc: "x" }]));
+  it("names the workspace of whoever has a file open, not your own", () => {
+    const rec = (client: string, action: string) => `... depotFile //d/A.umap\r\n... action ${action}\r\n... user shared\r\n... client ${client}\r\n\r\n`;
+    expect([...openedElsewhere(rec("Mine", "edit") + rec("Desk_2", "edit") + rec("Desk_3", "delete"), "Mine")]).toEqual([["//d/A.umap", "shared @ Desk_2 (edit), shared @ Desk_3 (delete)"]]);
+    expect(openedElsewhere(rec("Mine", "edit"), "Mine").size).toBe(0);
+  });
   it("parses nothing from empty output", () => expect(parseZtag("")).toEqual([]));
   it("indents every description line so it cannot add form fields", () => expect(changeSpec("c", "u", "a\nFiles: //x")).toContain("Description:\n\ta\n\tFiles: //x\n"));
 });
