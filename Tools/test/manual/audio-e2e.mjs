@@ -100,7 +100,17 @@ r = await want("render with a parameter", "sound_render", { sound: beep.asset, s
 check("the parameter is heard: 1200 Hz", Math.abs(hz(wavOf(r.t)) - 1200) < 3, hz(wavOf(r.t)));
 await want("it will not overwrite by accident", "metasound_build", beep, true, /Already exists/);
 r = await want("overwrite when asked", "metasound_build", { ...beep, overwrite: true, seconds: 1, inputs: [{ ...beep.inputs[0], default: 800 }] }, false, /Built and saved/);
+await want("... and is what it holds", "metasound_read", { asset: beep.asset }, false, /"default":800/);
 check("the new graph is what plays: 800 Hz", Math.abs(hz(wavOf(r.t)) - 800) < 3, hz(wavOf(r.t)));
+// with its editor open, twice, and opened again afterwards
+const open = () => py(`import unreal\nunreal.get_editor_subsystem(unreal.AssetEditorSubsystem).open_editor_for_assets([unreal.load_asset('${beep.asset}')])`);
+for (const f of [600, 700]) {
+  await open();
+  r = await want(`overwrite with its editor open (${f} Hz)`, "metasound_build", { ...beep, overwrite: true, seconds: 1, inputs: [{ ...beep.inputs[0], default: f }] }, false, /Built and saved/);
+  check("... plays the new graph", Math.abs(hz(wavOf(r.t)) - f) < 3, r.t);
+}
+await open();
+await want("... still the same after opening it", "metasound_read", { asset: beep.asset }, false, /"default":700/, /^(?!.*<-)/);
 await want("mistakes are all listed and nothing is made", "metasound_build", {
   asset: `${R}/MS_Bad`, nodes: [{ name: "a", class: "UE.Nope.Audio" }, { name: "b", class: "UE.Sine.Audio", values: { Freq: 1, Frequency: "high" } }], wires: ["b.Out -> output.Audio", "b.Audio -> output.Left"],
 }, true, /no node class 'UE\.Nope\.Audio'/, /no input 'Freq'.*Frequency/, /'high' is not a value of type Float/, /b has no output 'Out'/, /silent/);

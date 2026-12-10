@@ -175,8 +175,10 @@ def sound_create(kind, path, parent=None, falloff=None, inner=None, max_count=No
     if up:
         # The editor keeps both directions: the child's parent and the parent's list of children.
         prop = "child_classes" if kind == "class" else "child_submixes"
-        kids = list(up.get_editor_property(prop))
-        up.set_editor_property(prop, kids + [a])
+        if kind == "class":
+            up.set_editor_property(prop, list(up.get_editor_property(prop)) + [a])
+        else:
+            unreal.BlueprintMCPAudioLibrary.set_submix_parent(a, up)
         if a not in list(up.get_editor_property(prop)):
             raise RuntimeError("The parent did not accept the new " + cls)
         changed.append(up)
@@ -347,7 +349,9 @@ def metasound_build(spec, dry=False):
             used[col[n]] = r + 1
             ed.set_node_location(b, h, unreal.Vector2D(400 + 350 * col[n], 250 * r))
         if existing:
-            b.build_and_overwrite_meta_sound(existing)
+            err = unreal.BlueprintMCPAudioLibrary.overwrite_meta_sound(b, existing)
+            if err:
+                raise RuntimeError(err)
             asset = existing
         else:
             folder, name = path.rsplit("/", 1)

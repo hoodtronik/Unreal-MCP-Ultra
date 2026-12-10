@@ -80,6 +80,7 @@ public class BlueprintMCP : ModuleRules
 			"MovieScene",
 			"MovieSceneTracks",
 			"AudioExtensions",
+			"MetasoundEngine",
 			"MetasoundFrontend",
 			"MetasoundGraphCore"
 		});

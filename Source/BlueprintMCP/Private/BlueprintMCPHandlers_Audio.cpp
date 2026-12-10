@@ -1,19 +1,28 @@
 #include "BlueprintMCPServer.h"
+#include "BlueprintMCPAudioLibrary.h"
 #include "AudioDevice.h"
 #include "AudioParameter.h"
 #include "Dom/JsonObject.h"
+#include "Editor.h"
 #include "Engine/Engine.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "MetasoundBuilderSubsystem.h"
+#include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendSearchEngine.h"
+#include "MetasoundSettings.h"
+#include "MetasoundSource.h"
 #include "Misc/EngineVersionComparison.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Sound/SoundGenerator.h"
+#include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
 // ============================================================
 // Audio: what the scripting API cannot do. Everything else is in Tools/python/ue_audio.py.
@@ -327,4 +336,45 @@ FString FBlueprintMCPServer::HandleRenderSound(const FString& Body)
 	Result->SetNumberField(TEXT("peak"), Peak); // before clipping to the file's range
 	Result->SetNumberField(TEXT("invalidSamples"), Bad);
 	return JsonToString(Result);
+}
+
+FString UBlueprintMCPAudioLibrary::OverwriteMetaSound(UMetaSoundSourceBuilder* Builder, UMetaSoundSource* Asset)
+{
+	if (!Builder || !Asset) return TEXT("no builder or no MetaSound");
+	// An open editor keeps its own builder on the old graph.
+	if (UAssetEditorSubsystem* Editors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr) Editors->CloseAllEditorsForAsset(Asset);
+	const FMetasoundFrontendClassName ClassName = Asset->GetConstDocument().RootGraph.Metadata.GetClassName();
+	Asset->Modify();
+	Builder->InitNodeLocations();
+	// CLAUDE-NOTE: UMetaSoundBuilderBase::Build(ExistingMetaSound) is meant for this, but it passes the old class name as a
+	// pointer into the document that it then overwrites, so the asset ends up with a new name and every MetaSound that
+	// uses it loses it. These are its steps with a copy of the name.
+	Asset->UnregisterGraphWithFrontend();
+	Metasound::Engine::FDocumentBuilderRegistry& Registry = Metasound::Engine::FDocumentBuilderRegistry::GetChecked();
+	Registry.FinishBuilding(ClassName);
+	{
+		FMetaSoundFrontendDocumentBuilder Document{TScriptInterface<IMetaSoundDocumentInterface>(Asset)};
+		Document.InitDocument(&Builder->GetConstBuilder().GetConstDocumentChecked(), &ClassName, /*bResetVersion=*/false);
+	}
+	Asset->ConformObjectToDocument();
+	EMetaSoundBuilderResult Injected;
+	Registry.FindOrBeginBuilding<UMetaSoundBuilderBase>(*Asset).InjectInputTemplateNodes(/*bForceNodeCreation=*/true, Injected);
+	Asset->RebuildReferencedAssetClasses();
+#if UE_VERSION_OLDER_THAN(5, 8, 0)
+	Asset->UpdateAndRegisterForExecution();
+#else
+	Metasound::Frontend::FMetaSoundAssetRegistrationOptions Options;
+	Options.PageOrder = UMetaSoundSettings::GetPageOrder();
+	Asset->UpdateAndRegisterForExecution(Options);
+#endif
+	Asset->MarkPackageDirty();
+	if (!(Asset->GetConstDocument().RootGraph.Metadata.GetClassName() == ClassName)) return TEXT("the MetaSound lost its class name, so MetaSounds that use it would break. Do not save it; reload it from disk");
+	return FString();
+}
+
+void UBlueprintMCPAudioLibrary::SetSubmixParent(USoundSubmixWithParentBase* Submix, USoundSubmixBase* Parent)
+{
+	if (!Submix || !Parent) return;
+	Parent->Modify();
+	Submix->SetParentSubmix(Parent);
 }

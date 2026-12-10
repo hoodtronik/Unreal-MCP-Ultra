@@ -82,8 +82,44 @@ const OUTPUT_ALIAS: Record<string, string> = {
   "UE.Source.OneShot.OnFinished": "OnFinished",
 };
 
+/**
+ * The editor puts an "Input template" node between every graph input and what it feeds, and people add reroutes. Both
+ * only pass a value on, so they are shown as the plain wire they stand for.
+ */
+function withoutPassThrough(d: any): { nodes: any[]; wires: any[] } {
+  const pass = new Set(d.nodes.filter((n: any) => /^UE\.(Input\.Template|Reroute\.?)$/.test(n.class)).map((n: any) => n.node));
+  const into = new Map(d.wires.filter((w: any) => pass.has(w.to)).map((w: any) => [w.to, w]));
+  const wires = d.wires.filter((w: any) => !pass.has(w.to)).flatMap((w: any) => {
+    let from = w;
+    for (let k = 0; from && pass.has(from.from) && k < 100; k++) from = into.get(from.from);
+    return from ? [{ ...w, from: from.from, fromPin: from.fromPin }] : [];
+  });
+  return { nodes: d.nodes.filter((n: any) => !pass.has(n.node)), wires };
+}
+
+/** What differs between the graph asked for and the one read back, whatever the node names. Exported for tests. */
+export function metaSoundDiff(want: any, got: any): string[] {
+  const out: string[] = [], num = (v: any): any => (typeof v === "number" ? Math.fround(v) : Array.isArray(v) ? v.map(num) : typeof v === "string" && v.startsWith("/") ? v.split(".")[0] : v);
+  const classes = (s: any) => new Map<string, string>(s.nodes.map((n: any) => [n.name, n.class]));
+  const part = (label: string, f: (s: any) => string[]) => {
+    const a = f(want).sort(), b = f(got).sort();
+    for (const x of b) { const i = a.indexOf(x); if (i >= 0) a.splice(i, 1); else out.push(`unexpected ${label} ${x}`); }
+    out.push(...a.map((x) => `missing ${label} ${x}`));
+  };
+  part("format", (s) => [`${s.format}${s.oneShot ? ", one shot" : ""}`]);
+  part("input", (s) => s.inputs.map((i: any) => JSON.stringify([i.name, i.type, i.type === "Trigger" ? null : num(i.default)])));
+  part("node", (s) => s.nodes.map((n: any) => n.class));
+  part("value", (s) => s.nodes.flatMap((n: any) => Object.entries(n.values ?? {}).map(([k, v]) => `${n.class}.${k} = ${JSON.stringify(num(v))}`)));
+  part("wire", (s) => {
+    const c = classes(s);
+    return s.wires.map((w: string) => { const { from, to } = parseWire(w); return [from, to].map(([n, p]) => `${c.get(n) ?? n}.${p}`).join(" -> "); });
+  });
+  return out;
+}
+
 /** C++ metasound-spec -> the same shape metasound_build takes, plus what it cannot express. Exported for tests. */
-export function metaSoundToSpec(d: any): { spec: any; lost: string[] } {
+export function metaSoundToSpec(read: any): { spec: any; lost: string[] } {
+  const d = { ...read, ...withoutPassThrough(read) };
   const lost: string[] = [], names = new Map<string, string>();
   const pin = new Map<string, string>(); // graph input/output node id -> its name in the spec
   for (const i of d.inputs) pin.set(i.node, i.name === "UE.Source.OnPlay" ? "OnPlay" : i.name);
@@ -315,7 +351,7 @@ export function registerAudioTools(server: McpServer): void {
         values: z.record(z.string(), z.any()).optional().describe("Values for unwired input pins"),
       })).min(1),
       wires: z.array(z.string()).min(1).describe('"node.Pin -> node.Pin", exact pin names, spaces allowed'),
-      overwrite: z.boolean().optional().describe("Replace the graph of an existing MetaSound Source; what uses it keeps working"),
+      overwrite: z.boolean().optional().describe("Replace the graph of an existing MetaSound Source; what uses it keeps working. Not undoable, and its editor is closed"),
       dryRun: z.boolean().optional().describe("Check nodes, values and wires, create nothing"),
       seconds: z.number().positive().max(600).optional().describe("Seconds to render for the check (default 3)"),
     },
@@ -335,12 +371,12 @@ export function registerAudioTools(server: McpServer): void {
       if (a.dryRun) return text("Dry run OK: every node, value and wire was accepted. Nothing was created.");
       // Read the saved asset back: what counts is what it holds, not what the builder said.
       const back = await ueGet("/api/metasound-spec", { asset: r.path });
-      const nodes = back.error ? -1 : back.nodes.filter((n: any) => n.kind === "node").length;
-      const ok = r.saved && nodes === a.nodes.length && back.wires.length === a.wires.length;
+      const wrong = back.error ? [back.error] : metaSoundDiff({ ...spec, wires: a.wires }, metaSoundToSpec(back).spec);
+      const ok = r.saved && !wrong.length;
       const sound = await renderAndMeasure(r.path, a.seconds ?? 3);
       return text([
-        ok ? `Built and saved ${r.path}: ${nodes} node(s), ${back.wires.length} wire(s).`
-          : `<- ${r.path}: ${r.saved ? "" : "NOT SAVED. "}${back.error ?? `asked for ${a.nodes.length} nodes and ${a.wires.length} wires, it has ${nodes} and ${back.wires.length}`}`,
+        ok ? `Built and saved ${r.path}: ${a.nodes.length} node(s), ${a.wires.length} wire(s).`
+          : `<- ${r.path}: ${r.saved ? "" : "NOT SAVED. "}${wrong.length ? `it does not hold what was asked: ${wrong.join("; ")}` : ""}`,
         ...sound.lines,
       ].join("\n"), !ok || sound.bad);
     },

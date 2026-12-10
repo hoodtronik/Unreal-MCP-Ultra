@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { measureLoudness, parseWav, type Loudness } from "../../src/loudness.js";
-import { metaSoundToSpec, parseWire, soundFlags, volumeForTarget } from "../../src/tools/audio.js";
+import { metaSoundDiff, metaSoundToSpec, parseWire, soundFlags, volumeForTarget } from "../../src/tools/audio.js";
 
 const sine = (rate: number, seconds: number, gain: number, hz = 997) => Float32Array.from({ length: rate * seconds }, (_, i) => gain * Math.sin((2 * Math.PI * hz * i) / rate));
 
@@ -67,6 +67,24 @@ describe("audio helpers", () => {
     expect(parseWire("osc.Audio -> output.Out Left")).toEqual({ from: ["osc", "Audio"], to: ["output", "Out Left"] });
     expect(parseWire("a.In 0.5->b.X")).toEqual({ from: ["a", "In 0.5"], to: ["b", "X"] });
     expect(() => parseWire("a -> b.X")).toThrow(/not a wire/);
+  });
+  it("finds every difference between two graphs, but not names or order", () => {
+    const g = (hz: number, n = "a", extra: string[] = []) => ({ format: "mono", oneShot: false, inputs: [{ name: "P", type: "Float", default: 0.1 }], nodes: [{ name: n, class: "UE.Sine.Audio", values: { Frequency: hz } }], wires: [...extra, `${n}.Audio -> output.Audio`] });
+    expect(metaSoundDiff(g(5), g(5, "zz"))).toEqual([]);
+    expect(metaSoundDiff(g(5), { ...g(5), inputs: [{ name: "P", type: "Float", default: 0.10000000149011612 }] })).toEqual([]);
+    expect(metaSoundDiff(g(5), g(6))).toEqual(["unexpected value UE.Sine.Audio.Frequency = 6", "missing value UE.Sine.Audio.Frequency = 5"]);
+    expect(metaSoundDiff(g(5, "a", ["input.P -> a.Frequency"]), g(5))).toEqual(["missing wire input.P -> UE.Sine.Audio.Frequency"]);
+  });
+  it("shows input templates and reroutes as plain wires", () => {
+    const T = (node: string, k: string) => ({ node, kind: "other", class: `UE.${k}`, major: 1, values: {} });
+    const { spec, lost } = metaSoundToSpec({
+      asset: "/Game/MS.MS", pages: 1, inputs: [{ name: "P", node: "1", type: "Float", default: 1 }], outputs: [{ name: "UE.OutputFormat.Mono.Audio:0", node: "3" }],
+      nodes: [{ node: "1", kind: "input", class: "x" }, { node: "3", kind: "output", class: "x" }, T("t", "Input.Template"), T("r", "Reroute"), { node: "4", kind: "node", class: "UE.Sine.Audio", major: 1, values: {} }],
+      wires: [{ from: "1", fromPin: "P", to: "t", toPin: "v" }, { from: "t", fromPin: "v", to: "r", toPin: "v" }, { from: "r", fromPin: "v", to: "4", toPin: "Frequency" }],
+    });
+    expect(lost).toEqual([]);
+    expect(spec.wires).toEqual(["input.P -> Sine.Frequency"]);
+    expect(spec.nodes).toHaveLength(1);
   });
   it("turns a read MetaSound into a spec and says what is lost", () => {
     const { spec, lost } = metaSoundToSpec({
