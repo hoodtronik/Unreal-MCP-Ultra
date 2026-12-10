@@ -78,9 +78,47 @@ check("red and green are where the numbers say, background elsewhere", near(px(0
 p = await want("another screen size and background", "widget_preview", { blueprint: W, width: 1000, height: 1000, background: [0, 0, 1] }, false, /Green \(Image\): 600, 800, 400 x 200/);
 px = pixels(p.img);
 check("its background is blue", near(px(0.05, 0.9), [0, 0, 255]), px(0.05, 0.9));
+// r.DefaultBackBufferPixelFormat=3 (common in disguise projects) makes Unreal run with a display gamma of 1
+const gamma = (v) => call("run_python", { code: `import unreal\nunreal.SystemLibrary.execute_console_command(None, "gamma ${v}")` });
+await gamma(1);
+p = await call("widget_preview", { blueprint: W });
+await gamma(2.2);
+check("the project's display gamma does not darken the picture", near(pixels(p.img)(0.05, 0.9), [63, 63, 63], 10), pixels(p.img)(0.05, 0.9));
 await want("text that does not fit is flagged", "write_widget_text", { blueprint: W, text: 'Title(Text="A title that is far too long to ever fit in this box at all")' }, false, /Written/);
 await want("... in the preview", "widget_preview", { blueprint: W }, false, /<- Title: the text needs/);
 await call("write_widget_text", { blueprint: W, text: 'Title(Text="Week 4: Joy")' });
+
+// hidden widgets: in the widget itself, inside a hidden panel, and inside and as a nested User Widget
+const H = await create(`WBP_Hidden_${T}`), HIN = await create(`WBP_HiddenIn_${T}`);
+const at = (x, more = "") => `slot(LayoutData=(Offsets=(Left=${x},Top=0,Right=200,Bottom=200)${more}))`;
+await want("a widget to nest, with a hidden part", "write_widget_text", { blueprint: HIN, text: `Root: CanvasPanel
+  Shown: Image(ColorAndOpacity=(R=0,G=1,B=0,A=1)) ${at(0)}
+  Covered: Image(ColorAndOpacity=(R=1,G=0,B=0,A=1), Visibility=Collapsed) ${at(0)}` }, false, /Written/);
+const nested = `WBP_HiddenIn_${T}_C`;
+await want("a layout with hidden widgets", "write_widget_text", { blueprint: H, text: `Root: CanvasPanel
+  Below: Image(ColorAndOpacity=(R=0,G=1,B=0,A=1)) ${at(0)}
+  Cover: Image(ColorAndOpacity=(R=1,G=0,B=0,A=1), Visibility=Collapsed) ${at(0)}
+  Panel: CanvasPanel(Visibility=Hidden) ${at(300)}
+    InPanel: Image(ColorAndOpacity=(R=1,G=0,B=0,A=1)) ${at(0)}
+  Nest: ${nested} ${at(600)}
+  NestGone: ${nested}(Visibility=Collapsed) ${at(900)}
+  Off: Button(bIsEnabled=False) ${at(1200)}
+  On: Button ${at(1500)}` }, false, /Written/);
+p = await want("hidden widgets are reported hidden", "widget_preview", { blueprint: H }, false, /No layout problems/, /Cover \(Image\).* hidden/, /InPanel \(Image\).* hidden/, /NestGone .* hidden/, /Below \(Image\): 0, 0, 200 x 200(?! hidden)/, /Nest \(.*\): 600, 0, 200 x 200(?! hidden)/);
+save("hidden", p.img);
+px = pixels(p.img);
+const spots = [100, 400, 700, 1000, 1300, 1600].map((x) => px(x / 1920, 100 / 1080));
+check("... and are not in the picture", near(spots[0], [0, 255, 0]) && near(spots[1], [63, 63, 63], 10) && near(spots[2], [0, 255, 0]) && near(spots[3], [63, 63, 63], 10), spots.join(" | "));
+check("a disabled button looks different", !near(spots[4], spots[5], 3), spots.join(" | "));
+
+// wrapped text: the space at a line break is no overflow, a word wider than the box is
+const WR = await create(`WBP_Wrap_${T}`);
+const wrapped = (text) => `Root: CanvasPanel
+  Label: TextBlock(Text="${text}", Font=(Size=84), AutoWrapText=True) slot(LayoutData=(Offsets=(Left=60,Top=50,Right=1800,Bottom=600)))`;
+await want("wrapped text", "write_widget_text", { blueprint: WR, text: wrapped("Click Preview Sign on the marker to see your text or image here") }, false, /Written/);
+await want("... that fits is not flagged", "widget_preview", { blueprint: WR }, false, /No layout problems/);
+await want("a word that cannot wrap", "write_widget_text", { blueprint: WR, text: wrapped("W".repeat(40)), mode: "replace" }, false, /Written/);
+await want("... is flagged", "widget_preview", { blueprint: WR }, false, /<- Label: the text needs/);
 
 await want("write an animation", "widget_animation", {
   blueprint: W, action: "write", animation: "Intro",
