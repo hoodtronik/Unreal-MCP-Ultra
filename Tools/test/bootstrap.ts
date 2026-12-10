@@ -60,7 +60,8 @@ export function generateTempProject(): string {
   const uproject = {
     FileVersion: 3,
     EngineAssociation: engineVersion,
-    Plugins: [{ Name: "BlueprintMCP", Enabled: true }],
+    // CLAUDE-NOTE: GameplayAbilities is here so that gameplay_effect is tested for real; the plugin itself does not need it.
+    Plugins: [{ Name: "BlueprintMCP", Enabled: true }, { Name: "GameplayAbilities", Enabled: true }],
   };
   fs.writeFileSync(
     path.join(dir, "TestProject.uproject"),

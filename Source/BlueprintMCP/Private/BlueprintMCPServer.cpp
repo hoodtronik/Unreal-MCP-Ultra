@@ -761,6 +761,20 @@ bool FBlueprintMCPServer::Start(int32 InPort, bool bEditorMode)
 		QueuedHandler(TEXT("metaSoundSpec")));
 	Router->BindRoute(FHttpPath(TEXT("/api/render-sound")), EHttpServerRequestVerbs::VERB_POST,
 		QueuedHandler(TEXT("renderSound")));
+	Router->BindRoute(FHttpPath(TEXT("/api/behavior-tree")), EHttpServerRequestVerbs::VERB_GET,
+		QueuedHandler(TEXT("behaviorTree")));
+	Router->BindRoute(FHttpPath(TEXT("/api/apply-behavior-tree")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("applyBehaviorTree")));
+	Router->BindRoute(FHttpPath(TEXT("/api/behavior-tree-nodes")), EHttpServerRequestVerbs::VERB_GET,
+		QueuedHandler(TEXT("behaviorTreeNodes")));
+	Router->BindRoute(FHttpPath(TEXT("/api/blackboard")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("blackboard")));
+	Router->BindRoute(FHttpPath(TEXT("/api/gameplay-tags")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("gameplayTags")));
+	Router->BindRoute(FHttpPath(TEXT("/api/gas-info")), EHttpServerRequestVerbs::VERB_GET,
+		QueuedHandler(TEXT("gasInfo")));
+	Router->BindRoute(FHttpPath(TEXT("/api/gameplay-effect")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("gameplayEffect")));
 	Router->BindRoute(FHttpPath(TEXT("/api/rename-asset")), EHttpServerRequestVerbs::VERB_POST,
 		QueuedHandler(TEXT("renameAsset")));
 	Router->BindRoute(FHttpPath(TEXT("/api/reparent-blueprint")), EHttpServerRequestVerbs::VERB_POST,
@@ -1672,6 +1686,14 @@ void FBlueprintMCPServer::RegisterHandlers()
 	HandlerMap.Add(TEXT("metaSoundNodes"),           [this](const TMap<FString, FString>& P, const FString&) { return HandleMetaSoundNodes(P); });
 	HandlerMap.Add(TEXT("metaSoundSpec"),            [this](const TMap<FString, FString>& P, const FString&) { return HandleGetMetaSoundSpec(P); });
 	HandlerMap.Add(TEXT("renderSound"),              [this](const TMap<FString, FString>&, const FString& B) { return HandleRenderSound(B); });
+	// Pack 4 (behavior trees, blackboards, tags, effects): they run their own transactions as well, after trying the edit on a copy.
+	HandlerMap.Add(TEXT("behaviorTree"), [this](const TMap<FString, FString>& P, const FString&) { return HandleGetBehaviorTree(P); });
+	HandlerMap.Add(TEXT("applyBehaviorTree"), [this](const TMap<FString, FString>&, const FString& B) { return HandleApplyBehaviorTree(B); });
+	HandlerMap.Add(TEXT("behaviorTreeNodes"), [this](const TMap<FString, FString>& P, const FString&) { return HandleListBehaviorTreeNodes(P); });
+	HandlerMap.Add(TEXT("blackboard"), [this](const TMap<FString, FString>&, const FString& B) { return HandleBlackboard(B); });
+	HandlerMap.Add(TEXT("gameplayTags"), [this](const TMap<FString, FString>&, const FString& B) { return HandleGameplayTags(B); });
+	HandlerMap.Add(TEXT("gasInfo"), [this](const TMap<FString, FString>& P, const FString&) { return HandleGasInfo(P); });
+	HandlerMap.Add(TEXT("gameplayEffect"), [this](const TMap<FString, FString>&, const FString& B) { return HandleGameplayEffect(B); });
 	HandlerMap.Add(TEXT("renameAsset"),             [this](const TMap<FString, FString>&, const FString& B) { return HandleRenameAsset(B); });
 	HandlerMap.Add(TEXT("reparentBlueprint"),       [this](const TMap<FString, FString>&, const FString& B) { return HandleReparentBlueprint(B); });
 	HandlerMap.Add(TEXT("setBlueprintDefault"),     [this](const TMap<FString, FString>&, const FString& B) { return HandleSetBlueprintDefault(B); });

@@ -263,6 +263,13 @@ private:
 	FString HandleMetaSoundNodes(const TMap<FString, FString>& Params);
 	FString HandleGetMetaSoundSpec(const TMap<FString, FString>& Params);
 	FString HandleRenderSound(const FString& Body);
+	FString HandleGetBehaviorTree(const TMap<FString, FString>& Params);
+	FString HandleApplyBehaviorTree(const FString& Body);
+	FString HandleListBehaviorTreeNodes(const TMap<FString, FString>& Params);
+	FString HandleBlackboard(const FString& Body);
+	FString HandleGameplayTags(const FString& Body);
+	FString HandleGasInfo(const TMap<FString, FString>& Params);
+	FString HandleGameplayEffect(const FString& Body);
 	FString HandleRenameAsset(const FString& Body);
 
 	// ----- Validation (read-only, no save) -----

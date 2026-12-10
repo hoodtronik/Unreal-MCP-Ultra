@@ -18,7 +18,7 @@ export interface ParsedWidgets { widgets: WidgetLine[]; deletes: { line: number;
 
 export class WidgetTextError extends Error {}
 
-class Reader {
+export class Reader {
   i = 0;
   constructor(readonly s: string, readonly line: number) {}
   fail(message: string): never { throw new WidgetTextError(`line ${this.line}: ${message}`); }
@@ -137,11 +137,11 @@ export function formatValue(v: string): string {
   return /^[\w.+-][\w.+\-/:]*$/.test(v) || isStruct(v) ? v : quote(v);
 }
 
-const values = (v?: Record<string, string>) => Object.entries(v ?? {}).map(([k, x]) => `${/^[A-Za-z_]\w*$/.test(k) ? k : quote(k)}=${formatValue(x)}`).join(", ");
+export const formatValues = (v?: Record<string, string>) => Object.entries(v ?? {}).map(([k, x]) => `${/^[A-Za-z_]\w*$/.test(k) ? k : quote(k)}=${formatValue(x)}`).join(", ");
 
 export function formatWidgetText(widgets: SpecWidget[]): string {
   return widgets.map((w) => {
-    const props = values(w.props), slot = values(w.slot);
+    const props = formatValues(w.props), slot = formatValues(w.slot);
     return `${"  ".repeat(w.depth)}${w.name}: ${w.class}${props ? `(${props})` : ""}${slot ? ` slot(${slot})` : ""}${w.in ? ` in ${w.in}` : ""}` +
       `${w.notes?.length ? `  // ${w.notes.join("; ")}` : ""}`;
   }).join("\n");
