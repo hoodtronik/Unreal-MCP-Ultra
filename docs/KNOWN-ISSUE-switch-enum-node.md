@@ -1,5 +1,8 @@
 # KNOWN ISSUE: no SwitchEnum node type in add_node / build_graph
 
+> **Solved by `write_graph_text` (2026-12-09):** `pick = SwitchEnum E_Preset(Selection=getPreset.Preset)`, then
+> `pick.Night -> doNight` by the case's display name. `add_node` and `build_graph` themselves still lack it.
+
 **Symptom.** `add_node`/`build_graph` support Branch, Sequence, Select, loops — but not
 `K2Node_SwitchEnum` (or SwitchInt/SwitchString). Any graph that dispatches on an enum
 (e.g. a stage-preset selector) cannot be authored the way a human would build it.

@@ -322,6 +322,11 @@ static void CompileBlueprintInner(UBlueprint* BP, EBlueprintCompileOptions Opts)
 	FKismetEditorUtilities::CompileBlueprint(BP, Opts, nullptr);
 }
 
+static void CompileBlueprintLogInner(UBlueprint* BP, EBlueprintCompileOptions Opts, FCompilerResultsLog* Log)
+{
+	FKismetEditorUtilities::CompileBlueprint(BP, Opts, Log);
+}
+
 static ESavePackageResult SavePackageInner(
 	UPackage* Package, UObject* Asset, const TCHAR* Filename,
 	FSavePackageArgs* SaveArgs)
@@ -339,6 +344,20 @@ int32 TryCompileBlueprintSEH(UBlueprint* BP, EBlueprintCompileOptions Opts)
 	__try
 	{
 		CompileBlueprintInner(BP, Opts);
+		return 0;
+	}
+	__except (1)
+	{
+		return -1;
+	}
+}
+
+/** Same guard, with the compiler's own messages (used by write_graph_text). */
+int32 TryCompileBlueprintLogSEH(UBlueprint* BP, EBlueprintCompileOptions Opts, FCompilerResultsLog* Log)
+{
+	__try
+	{
+		CompileBlueprintLogInner(BP, Opts, Log);
 		return 0;
 	}
 	__except (1)
@@ -724,6 +743,10 @@ bool FBlueprintMCPServer::Start(int32 InPort, bool bEditorMode)
 		QueuedHandler(TEXT("addNode")));
 	Router->BindRoute(FHttpPath(TEXT("/api/build-graph")), EHttpServerRequestVerbs::VERB_POST,
 		QueuedHandler(TEXT("buildGraph")));
+	Router->BindRoute(FHttpPath(TEXT("/api/graph-spec")), EHttpServerRequestVerbs::VERB_GET,
+		QueuedHandler(TEXT("graphSpec")));
+	Router->BindRoute(FHttpPath(TEXT("/api/apply-graph-spec")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("applyGraphSpec")));
 	Router->BindRoute(FHttpPath(TEXT("/api/rename-asset")), EHttpServerRequestVerbs::VERB_POST,
 		QueuedHandler(TEXT("renameAsset")));
 	Router->BindRoute(FHttpPath(TEXT("/api/reparent-blueprint")), EHttpServerRequestVerbs::VERB_POST,
@@ -1623,6 +1646,10 @@ void FBlueprintMCPServer::RegisterHandlers()
 	HandlerMap.Add(TEXT("validateAllBlueprints"),   [this](const TMap<FString, FString>&, const FString& B) { return HandleValidateAllBlueprints(B); });
 	HandlerMap.Add(TEXT("addNode"),                 [this](const TMap<FString, FString>&, const FString& B) { return HandleAddNode(B); });
 	HandlerMap.Add(TEXT("buildGraph"),              [this](const TMap<FString, FString>&, const FString& B) { return HandleBuildGraph(B); });
+	// CLAUDE-NOTE: applyGraphSpec is deliberately NOT in MutationEndpoints: it runs its own transaction, because
+	// it rolls back by undoing it, and an outer one would make that undo impossible.
+	HandlerMap.Add(TEXT("graphSpec"),               [this](const TMap<FString, FString>& P, const FString&) { return HandleGetGraphSpec(P); });
+	HandlerMap.Add(TEXT("applyGraphSpec"),          [this](const TMap<FString, FString>&, const FString& B) { return HandleApplyGraphSpec(B); });
 	HandlerMap.Add(TEXT("renameAsset"),             [this](const TMap<FString, FString>&, const FString& B) { return HandleRenameAsset(B); });
 	HandlerMap.Add(TEXT("reparentBlueprint"),       [this](const TMap<FString, FString>&, const FString& B) { return HandleReparentBlueprint(B); });
 	HandlerMap.Add(TEXT("setBlueprintDefault"),     [this](const TMap<FString, FString>&, const FString& B) { return HandleSetBlueprintDefault(B); });

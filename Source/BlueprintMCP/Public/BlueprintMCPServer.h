@@ -254,6 +254,8 @@ private:
 	FString HandleDuplicateNodes(const FString& Body);
 	FString HandleAddNode(const FString& Body);
 	FString HandleBuildGraph(const FString& Body);
+	FString HandleGetGraphSpec(const TMap<FString, FString>& Params);
+	FString HandleApplyGraphSpec(const FString& Body);
 	FString HandleRenameAsset(const FString& Body);
 
 	// ----- Validation (read-only, no save) -----
