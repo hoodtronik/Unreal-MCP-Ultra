@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { ensureUE } from "../ue-bridge.js";
+import { ensureUE, uePost } from "../ue-bridge.js";
 import { runPose } from "./posing.js";
 
 // CLAUDE-NOTE (2026-12-10): pack 5, the Python-backed half. Bringing files in and editing Data Table rows
@@ -16,7 +16,7 @@ function text(t: string, isError = false) {
 
 const refused = (list: string[], what = "NOT written. Nothing was changed.") => [what, ...list.map((p) => `  <- ${p}`)].join("\n");
 const vec = z.array(z.number()).length(3);
-const xyz = (v: number[] | null | undefined) => (v ? `(${v.join(", ")})` : "none");
+const xyz = (v: number[] | null | undefined) => (v ? `(${v.map((n) => Math.round(n * 10) / 10).join(", ")})` : "none");
 
 export function formatImport(r: any): { text: string; isError: boolean } {
   if (r.problems?.length) return { text: refused(r.problems, "NOT imported. Nothing was changed."), isError: true };
@@ -99,7 +99,137 @@ export function formatAbilities(r: any): string {
   return lines.join("\n");
 }
 
+const limit = (v: unknown) => (typeof v === "number" ? `${Math.round(v * 100) / 100}\u00b0` : String(v));
+
+export function formatPhysicsAsset(d: any): string {
+  const lines = [`${d.path}${d.mesh ? `  (fitted to ${d.mesh})` : ""}`, `${d.bodies.length} bodies:`];
+  for (const b of d.bodies) {
+    const n = (v: number) => Math.round(v * 100) / 100;
+    const shapes = b.shapes.map((s: any) => s.type === "sphere" ? `sphere r=${n(s.radius)}` : s.type === "box" ? `box ${s.size.map(n).join("x")}` : `capsule r=${n(s.radius)} length=${n(s.length)}`);
+    if (b.otherShapes) shapes.push(`${b.otherShapes} other (convex or similar)`);
+    lines.push(`  ${b.bone}: ${b.physics}${b.massScale !== 1 ? `, mass x${b.massScale}` : ""}; ${shapes.join(", ") || "<- no shape"}`);
+  }
+  lines.push(`${d.constraints.length} constraints (child -> parent: swing1, swing2, twist):`);
+  for (const c of d.constraints) lines.push(`  ${c.child} -> ${c.parent}: ${limit(c.swing1)}, ${limit(c.swing2)}, ${limit(c.twist)}`);
+  return lines.join("\n");
+}
+
+export function formatSettings(d: any): string {
+  if (d.sections) {
+    return d.sections.length
+      ? [`${d.sections.length} settings section(s):`, ...d.sections.map((s: any) => `  ${s.class}  "${s.title}"  (${s.savedIn})`)].join("\n")
+      : "No settings section matches. Try a shorter filter.";
+  }
+  const names = Object.keys(d.values ?? {});
+  return [`${d.class}  (saved in ${d.savedIn})`, ...names.map((n) => `  ${n} = ${d.values[n]}`), ...(names.length ? [] : ["  (no setting matches)"])].join("\n");
+}
+
+const cppProblems = (list: any[]) => list.map((p) => `  <- ${p.message}`);
+
 export function registerContentPlayTools(server: McpServer): void {
+  server.tool(
+    "project_settings",
+    "Read or change project and editor settings (what Project Settings and Editor Preferences show), by section. list finds sections by name, " +
+      "read shows a section's values, write changes them and saves the config file. A write is checked first and changes nothing if a value cannot " +
+      "be read; afterwards the value is read back from the config file. Some settings only take effect after an editor restart.",
+    {
+      action: z.enum(["list", "read", "write"]),
+      section: z.string().optional().describe("read/write: section class name from list, e.g. RendererSettings, GameMapsSettings, PhysicsSettings"),
+      filter: z.string().optional().describe("list: part of a section name or title. read: part of a setting name"),
+      values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional().describe("write: setting name -> value, in the form read shows"),
+      dryRun: z.boolean().optional().describe("write: check the values, change nothing"),
+    },
+    async (a) => {
+      if (a.action !== "list" && !a.section) return text("Error: section is required", true);
+      if (a.action === "write" && !Object.keys(a.values ?? {}).length) return text("Error: write needs values", true);
+      const err = await ensureUE();
+      if (err) return text(err, true);
+      const d = await uePost("/api/project-settings", { action: a.action, class: a.section, filter: a.filter, values: a.values, dryRun: a.dryRun });
+      if (d.error) return text(`Error: ${d.error}`, true);
+      if (a.action !== "write") return text(formatSettings(d));
+      if (d.problems?.length) return text(["NOT all written:", ...cppProblems(d.problems), "Values now:", formatSettings(d)].join("\n"), true);
+      return text([d.dryRun ? "Dry run: the values are readable. Nothing was changed. Values now:" : "Written; read back from the config file:", formatSettings(d)].join("\n"));
+    },
+  );
+
+  server.tool(
+    "edit_enum",
+    "Read or change the entries of a user-defined enum (made with create_enum). `entries` is the whole list in the order wanted: new names are added, " +
+      "the order is applied. `rename` renames entries and keeps what Blueprints stored. Leaving an entry out removes it only with allowRemove, " +
+      "because Blueprints that use it break. All or nothing; the result is read back.",
+    {
+      path: z.string().describe("Enum asset path, e.g. /Game/Data/E_Team"),
+      entries: z.array(z.string()).optional().describe("All entries (display names) in order, after renames. Omit entries and rename to just read"),
+      rename: z.record(z.string(), z.string()).optional().describe("Old display name -> new display name"),
+      allowRemove: z.boolean().optional(),
+      dryRun: z.boolean().optional(),
+    },
+    async (a) => {
+      const err = await ensureUE();
+      if (err) return text(err, true);
+      const d = await uePost("/api/edit-enum", a);
+      if (d.error) return text(`Error: ${d.error}`, true);
+      const now = `${d.path}: ${d.entries.join(", ")}`;
+      if (!a.entries && !a.rename) return text(now);
+      if (d.problems?.length) return text([refused(d.problems.map((p: any) => p.message)), now].join("\n"), true);
+      const what = [d.added.length ? `would add/added ${d.added.join(", ")}` : "", d.removed.length ? `would remove/removed ${d.removed.join(", ")}` : ""].filter(Boolean).join("; ");
+      if (d.dryRun) return text(`Dry run, nothing changed${what ? ` (${what})` : ""}. Now: ${now}`);
+      return text(`${d.saved ? "Written and saved" : "<- Written but SAVING FAILED"}; read back: ${now}`, !d.saved);
+    },
+  );
+
+  const shape = z.object({
+    type: z.enum(["sphere", "box", "capsule"]),
+    center: vec.optional().describe("In the bone's space, cm"),
+    rotation: vec.optional().describe("Pitch, yaw, roll in degrees (box, capsule)"),
+    radius: z.number().optional().describe("sphere, capsule"),
+    length: z.number().optional().describe("capsule: length of the straight part"),
+    size: vec.optional().describe("box: full size x, y, z"),
+  });
+  const angle = z.union([z.number(), z.enum(["free", "locked"])]);
+
+  server.tool(
+    "physics_asset",
+    "Physics Assets (ragdoll and collision bodies of a skeletal mesh). read lists bodies with their shapes and constraints with their limits. " +
+      "create fits bodies to a skeletal mesh. write changes bodies (physics type, mass, shapes; add or remove a body) and constraint limits. " +
+      "All or nothing; the result is read back from the asset. Ragdoll behaviour itself only shows at play time.",
+    {
+      action: z.enum(["read", "create", "write"]),
+      path: z.string().describe("Physics Asset path, e.g. /Game/Characters/PA_Hero"),
+      mesh: z.string().optional().describe("create: Skeletal Mesh asset path"),
+      shape: z.enum(["capsule", "box", "sphere"]).optional().describe("create: shape of the fitted bodies (default capsule)"),
+      minBoneSize: z.number().optional().describe("create: bones shorter than this get no body (default 20 cm)"),
+      assignToMesh: z.boolean().optional().describe("create: make it the mesh's physics asset (default false)"),
+      bodies: z.array(z.object({
+        bone: z.string(),
+        remove: z.boolean().optional(),
+        physics: z.enum(["Default", "Kinematic", "Simulated"]).optional(),
+        massScale: z.number().optional(),
+        shapes: z.array(shape).optional().describe("Replaces the body's shapes"),
+      })).optional().describe("write: bodies to change; a bone without a body gets one"),
+      constraints: z.array(z.object({
+        child: z.string().describe("Child bone of the constraint"),
+        swing1: angle.optional(), swing2: angle.optional(), twist: angle.optional(),
+      })).optional().describe("write: limits as degrees, or free / locked"),
+      dryRun: z.boolean().optional(),
+    },
+    async (a) => {
+      if (a.action === "create" && !a.mesh) return text("Error: create needs mesh", true);
+      if (a.action === "write" && !a.bodies?.length && !a.constraints?.length) return text("Error: write needs bodies or constraints", true);
+      const err = await ensureUE();
+      if (err) return text(err, true);
+      const d = await uePost("/api/physics-asset", a);
+      if (d.error) return text(`Error: ${d.error}`, true);
+      if (a.action === "read") return text(formatPhysicsAsset(d));
+      if (d.problems?.length) return text(refused(d.problems.map((p: any) => p.message)), true);
+      if (d.dryRun) return text("Dry run: everything checks out. Nothing was changed.");
+      const head = !d.saved ? "<- Done but SAVING FAILED (read-only or checked out elsewhere?)"
+        : a.action === "create" ? `Created and saved${a.assignToMesh ? (d.assigned ? ", and set as the mesh's physics asset" : " <- but NOT set on the mesh") : ""}; read back:`
+        : "Written and saved; read back from the asset:";
+      return text([head, formatPhysicsAsset(d)].join("\n"), !d.saved || (a.action === "create" && !!a.assignToMesh && !d.assigned));
+    },
+  );
+
   server.tool(
     "import_files",
     "Import files from disk as assets: images (PNG, JPG, EXR, TGA...) become textures, FBX/OBJ/glTF meshes, WAV sounds. Uses Unreal's default " +
@@ -198,10 +328,17 @@ export function registerContentPlayTools(server: McpServer): void {
     async (a) => {
       const err = await ensureUE();
       if (err) return text(err, true);
-      const r = await runPose("pie_input(P['a'], P['v'], P['m'])", { a: a.action, v: a.value ?? [1, 0, 0], m: a.mode ?? "tap" }, PLAY_LIB);
-      if (!r.ok) return text(`Error: ${r.error}`, true);
-      const what = r.mode === "release" ? "Released" : r.mode === "hold" ? `Holding (until mode=release) at ${xyz(r.value)}` : `Tapped at ${xyz(r.value)}`;
-      return text(`${what}: ${r.action} (${r.valueType}). Player pawn ${r.pawn ?? "none"} was at ${xyz(r.pawnLocation)} when it was sent; the game reacts on its next frames.`);
+      const mode = a.mode ?? "tap";
+      const r = await uePost("/api/pie-input", { action: a.action, mode, value: a.value ?? [1, 0, 0] });
+      if (r.error) return text(`Error: ${r.error}`, true);
+      const head = `${mode === "release" ? "Released" : mode === "hold" ? `Holding (until mode=release) at ${xyz(r.sent)}` : `Tapped at ${xyz(r.sent)}`}: ${r.action} (${r.valueType}). Player pawn ${r.pawn ?? "none"} was at ${xyz(r.pawnLocation)}.`;
+      if (mode === "tap") return text(`${head} A tap lasts one frame: check its effect in the game.`);
+      // The game takes the value on its next frames; then it is read back from the game.
+      await new Promise((res) => setTimeout(res, 400));
+      const v = await uePost("/api/pie-input", { action: a.action, mode: "read" });
+      const seen: number[] = v.value ?? [];
+      const ok = mode === "release" ? seen.every((n) => n === 0) : seen.some((n) => n !== 0);
+      return text(`${head} ${ok ? "The game now reads" : "<- but the game reads"} ${xyz(seen)} for it.`, !ok);
     },
   );
 

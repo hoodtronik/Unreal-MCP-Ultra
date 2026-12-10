@@ -1,5 +1,5 @@
 # ue_play.py - questions about the navigation mesh, and looking at or driving a running game (PIE).
-# Behind nav_query, pie_input and ability_inspect (Tools/src/tools/play.ts). Plain editor scripting API.
+# Behind nav_query and ability_inspect (Tools/src/tools/play.ts). Plain editor scripting API.
 import unreal
 
 NAV = unreal.NavigationSystemV1
@@ -55,56 +55,24 @@ def nav_query(action, a, b, extent, radius, pie):
     if not info["navMeshes"]:
         out["noNavMesh"] = True
         return out
+    # CLAUDE-NOTE: known and harmless: the first navigation call made from Python while the game runs logs one
+    # handled engine ensure (NavigationSystem.h, "!HasAnyFlags(RF_ClassDefaultObject)"). Unreal runs these static
+    # functions on the class default object, which has no world. The answers are right; it is logged once a session.
+    sys = NAV.get_navigation_system(world)
     if action == "path":
-        p = NAV.find_path_to_location_synchronously(world, _vec(a), _vec(b))
+        p = sys.find_path_to_location_synchronously(world, _vec(a), _vec(b))
         pts = [_xyz(x) for x in (p.path_points if p else [])]
         out["path"] = {"found": bool(p and p.is_valid() and len(pts) > 0), "partial": bool(p and p.is_partial()),
                        "length": round(p.get_path_length(), 1) if p and pts else None, "points": pts,
                        "straight": round((_vec(b) - _vec(a)).length(), 1)}
     elif action == "project":
         e = _vec(extent or [50, 50, 250])
-        r = NAV.project_point_to_navigation(world, _vec(a), None, None, e)
+        r = sys.project_point_to_navigation(world, _vec(a), None, None, e)
         out["project"] = {"point": _xyz(_vec(a)), "extent": _xyz(e), "onNavMesh": _xyz(r) if r else None}
     elif action == "random":
-        r = NAV.get_random_reachable_point_in_radius(world, _vec(a), float(radius or 1000))
+        r = sys.get_random_reachable_point_in_radius(world, _vec(a), float(radius or 1000))
         out["random"] = {"origin": _xyz(_vec(a)), "radius": float(radius or 1000), "point": _xyz(r) if r else None}
     return out
-
-
-# ------------------------------------------------------------------ input during play
-
-def pie_input(action_path, value, mode):
-    world = _pie_world()
-    if not world:
-        return {"ok": False, "error": "The game is not running. Start it with start_pie first."}
-    # CLAUDE-NOTE: EditorAssetLibrary refuses to load while the game runs; unreal.load_asset does not.
-    try:
-        ia = unreal.load_asset(str(action_path).split(".")[0])
-    except Exception:
-        ia = None
-    if not isinstance(ia, unreal.InputAction):
-        return {"ok": False, "error": "%s is not an Input Action" % action_path}
-    pc = unreal.GameplayStatics.get_player_controller(world, 0)
-    # CLAUDE-NOTE: Python has no getter for a local player subsystem, so the live one is picked from all instances:
-    # the one that belongs to a LocalPlayer (the other is the class default object).
-    sub = next((x for x in unreal.ObjectIterator(unreal.EnhancedInputLocalPlayerSubsystem)
-                if x.get_outer() and x.get_outer().get_class().get_name() == "LocalPlayer"), None) if pc else None
-    if not sub:
-        return {"ok": False, "error": "The running game has no local player with Enhanced Input"}
-    v = _vec(value)
-    if mode == "release":
-        sub.stop_continuous_input_injection_for_action(ia)
-    elif mode == "hold":
-        # CLAUDE-NOTE: FInputActionValue has no fields in Python; import_text of a vector fills it.
-        raw = unreal.InputActionValue()
-        raw.import_text("(X=%f,Y=%f,Z=%f)" % (v.x, v.y, v.z))
-        sub.start_continuous_input_injection_for_action(ia, raw, [], [])
-    else:
-        sub.inject_input_vector_for_action(ia, v, [], [])
-    pawn = pc.get_controlled_pawn()
-    return {"ok": True, "action": ia.get_name(), "mode": mode, "value": [v.x, v.y, v.z],
-            "valueType": ia.get_editor_property("value_type").name,
-            "pawn": pawn.get_name() if pawn else None, "pawnLocation": _xyz(pawn.get_actor_location()) if pawn else None}
 
 
 # ------------------------------------------------------------------ abilities of a live actor

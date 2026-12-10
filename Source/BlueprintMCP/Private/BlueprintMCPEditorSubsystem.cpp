@@ -26,7 +26,12 @@ void UBlueprintMCPEditorSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 void UBlueprintMCPEditorSubsystem::StartServer()
 {
 	Server = MakeUnique<FBlueprintMCPServer>();
-	if (Server->Start(9847, /*bEditorMode=*/true))
+	// CLAUDE-NOTE (2026-12-10): -BlueprintMCPPort=N on the editor's command line picks another port, so a second
+	// editor (a test project beside the one being worked in) does not lose the bind and go silent. The MCP server
+	// follows with the UE_PORT environment variable.
+	int32 Port = 9847;
+	FParse::Value(FCommandLine::Get(), TEXT("BlueprintMCPPort="), Port);
+	if (Server->Start(Port, /*bEditorMode=*/true))
 	{
 		bBindFailed = false;
 		RetryAttempts = 0;
