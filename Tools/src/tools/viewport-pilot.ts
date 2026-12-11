@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { ensureUE } from "../ue-bridge.js";
+import { ensureUE, uePost } from "../ue-bridge.js";
 import { runPose, type PoseResult } from "./posing.js";
 
 // CLAUDE-NOTE (2026-10-22, live 5.6.1): camera piloting (Tools/python/ue_pilot.py). The sync is camera -> viewport
@@ -23,6 +23,12 @@ export function xformGap(a: { location: number[]; rotation: number[] }, b: { loc
   return { cm, deg };
 }
 
+// CLAUDE-NOTE (2026-12-11, live SBOP 5.6.1): piloting a CineCamera gives the viewport the camera's FOV, and ejecting
+// keeps it (90 -> 37.5 stayed after eject). So the viewport's own FOV is noted when a pilot starts from a free viewport
+// (not when switching from one camera to another, which would note the first camera's FOV) and put back on eject.
+// Kept in the server process: if the server restarts mid-pilot, eject simply leaves the FOV as it is.
+let fovBeforePilot: number | null = null;
+
 export function registerViewportPilotTools(server: McpServer): void {
   server.tool(
     "viewport_pilot",
@@ -40,11 +46,21 @@ export function registerViewportPilotTools(server: McpServer): void {
       if (err) return text(err, true);
       if (a.eject) {
         const r = await run("eject()", {});
-        return r.ok && !r.pilot ? text("Ejected: the viewport is free again.") : text(`Eject failed: ${r.error ?? `still piloting ${r.pilot}`}`, true);
+        if (!r.ok || r.pilot) return text(`Eject failed: ${r.error ?? `still piloting ${r.pilot}`}`, true);
+        if (fovBeforePilot === null) return text("Ejected: the viewport is free again.");
+        const want = fovBeforePilot;
+        const set = await uePost("/api/set-viewport-camera", { fov: want });
+        if (set.error || typeof set.fov !== "number" || Math.abs(set.fov - want) > 0.01) {
+          return text(`Ejected, but the viewport FOV could not be put back to ${want}: ${set.error ?? `it reads ${set.fov}`}  <-`, true);
+        }
+        fovBeforePilot = null;
+        return text(`Ejected: the viewport is free again, FOV back to ${want.toFixed(1)}.`);
       }
       if (!a.camera) return text("camera is required", true);
+      const before = await uePost("/api/get-viewport-camera", {});
       const p = await run("pilot(P['s'], P['c'])", { s: a.sequence ?? null, c: a.camera });
       if (!p.ok) return text(`Error: ${p.error}`, true);
+      if (!p.was && typeof before.fov === "number") fovBeforePilot = before.fov;
       const lines: string[] = [];
       if (a.moveTo) {
         const m = await run("pilot_move(P['s'], P['c'], P['l'], P['r'], P['f'])", { s: a.sequence ?? null, c: a.camera, l: a.moveTo.location, r: a.moveTo.rotation ?? null, f: a.moveTo.frame ?? 0 });
