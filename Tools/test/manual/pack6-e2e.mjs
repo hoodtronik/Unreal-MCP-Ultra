@@ -1,7 +1,7 @@
 // Pack 6 through a real MCP client against a live editor: edit_struct, texture_pixels, gameplay_ability, gameplay_cue
 // and eqs. Results are checked a second way where Unreal offers one (its own Python API, a file on disk).
 //   UE_PORT=<port> node Tools/test/manual/pack6-e2e.mjs
-// Content goes to /Game/_MCPLab/P6_<time>; two gameplay tags are added and removed again. It opens a new level and
+// Content goes to /Game/_MCPLab/P6_<time>; three gameplay tags are added and removed again. It opens a new level and
 // starts the game. Needs `npm run build` and the GameplayAbilities plugin. Exit 1 on any failed check. Throwaway projects only.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -86,10 +86,11 @@ await want("not a texture", "texture_pixels", { path: S }, true, /not a texture/
 }
 
 // ---------------- abilities and cues ----------------
-const tags = ["Ability.P6Dash", "GameplayCue.P6Hit"];
+const tags = ["Ability.P6Dash", "Cooldown.P6Dash", "GameplayCue.P6Hit"];
 for (const t of tags) await want(`add tag ${t}`, "gameplay_tags", { action: "add", tag: t }, false);
 await want("a cost effect", "gameplay_effect", { action: "write", path: `${R}/GE_Cost`, duration: "instant" }, false, /saved/);
-await want("a cooldown effect", "gameplay_effect", { action: "write", path: `${R}/GE_Cool`, duration: 2 }, false, /saved/);
+await want("a cooldown effect", "gameplay_effect", { action: "write", path: `${R}/GE_Cool`, duration: 2, grantedTags: ["Cooldown.P6Dash"] }, false, /saved/);
+// UE 5.8 validates that a cooldown effect grants a tag; 5.6 does not. Ours passes on both.
 await want("create an ability", "gameplay_ability",
   { path: `${R}/GA_Dash`, tags: { AbilityTags: ["Ability.P6Dash"], ActivationBlockedTags: ["Ability.P6Dash"] }, cost: `${R}/GE_Cost`, cooldown: `${R}/GE_Cool`, instancing: "perActor" },
   false, /Written and saved/, /AbilityTags: Ability\.P6Dash/, /CostGameplayEffectClass: GE_Cost/, /CooldownGameplayEffectClass: GE_Cool/, /InstancingPolicy: InstancedPerActor/);

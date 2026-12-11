@@ -153,7 +153,7 @@ export function registerPack6Tools(server: McpServer): void {
       tags: z.record(z.string(), z.array(z.string())).optional().describe("Tag lists to set, each replacing that list: " + ABILITY_TAG_LISTS.join(", ") +
         ". The tags must exist: gameplay_tags adds them"),
       cost: z.string().optional().describe("Gameplay Effect Blueprint paid on commit, or \"\" for none"),
-      cooldown: z.string().optional().describe("Gameplay Effect Blueprint that is the cooldown, or \"\" for none"),
+      cooldown: z.string().optional().describe("Gameplay Effect Blueprint that is the cooldown, or \"\" for none. It must grant a tag (gameplay_effect grantedTags); UE 5.8 refuses one that does not"),
       instancing: z.enum(["perActor", "perExecution", "none"]).optional(),
       netExecution: z.enum(["localPredicted", "localOnly", "serverInitiated", "serverOnly"]).optional(),
       props: z.record(z.string(), z.string()).optional().describe("Any other setting by property name, as Unreal writes it"),
