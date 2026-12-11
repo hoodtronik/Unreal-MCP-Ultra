@@ -94,7 +94,8 @@ public class BlueprintMCP : ModuleRules
 			"DeveloperSettings",
 			"PhysicsCore",
 			"PhysicsUtilities",
-			"EnhancedInput"
+			"EnhancedInput",
+			"ImageCore"
 		});
 	}
 }

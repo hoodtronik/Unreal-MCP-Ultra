@@ -127,6 +127,17 @@ lasts one frame, so check its effect in the game; hold and release are read back
 A second editor can serve on another port: start it with `-BlueprintMCPPort=9848` and set `UE_PORT=9848` for the server.
 Tests: `Tools/test/tools/pack5.test.ts`; live `Tools/test/manual/pack5-e2e.mjs`, on a throwaway project only.
 
+## Structs, pixels, abilities, cues and EQS: job -> tool map
+
+- Structs: create_struct -> edit_struct (rename, reorder, defaults, tooltips; all checked first; no type changes)
+- Textures: texture_pixels (values at points, min/max/mean of a region, PNG/EXR export; source image or render target)
+- GAS: gameplay_tags -> gameplay_effect -> gameplay_ability (tags, cost, cooldown, policies; what it does is its graph:
+  write_graph_text) -> gameplay_cue (notify for a GameplayCue.* tag; an effect triggers it with props GameplayCues)
+- EQS: eqs nodes -> write (generator per line, `test` lines under it) -> read -> run (querier actor, editor or game)
+A new EQS test filters AND scores with a 0-0 range: give TestPurpose=Score. Generators project onto the nav mesh unless
+ProjectionData=(TraceMode=None). A write rebuilds the query's editor graph (node positions are lost).
+Tests: `Tools/test/tools/pack6.test.ts`; live `Tools/test/manual/pack6-e2e.mjs`, on a throwaway project only.
+
 ## Using the MCP server
 
 - **Connecting a client:** see `docs/mcp-clients.md` (Claude Code, Claude Desktop, Cursor,
