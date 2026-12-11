@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
+import * as net from "node:net";
 
 // --- Constants ---
 
@@ -146,14 +147,27 @@ export async function gracefulShutdown(): Promise<void> {
 }
 
 /** Returns the health payload if the server is reachable, or null. */
-export async function getUEHealth(): Promise<{ status: string; mode: string; blueprintCount: number; mapCount: number } | null> {
+export async function getUEHealth(timeoutMs = 2000): Promise<{ status: string; mode: string; blueprintCount: number; mapCount: number } | null> {
   try {
-    const resp = await fetch(`${UE_BASE_URL}/api/health`, { headers: UE_HEADERS, signal: AbortSignal.timeout(2000) });
+    const resp = await fetch(`${UE_BASE_URL}/api/health`, { headers: UE_HEADERS, signal: AbortSignal.timeout(timeoutMs) });
     if (!resp.ok) return null;
     return await resp.json() as any;
   } catch {
     return null;
   }
+}
+
+const BUSY_WAIT_MS = 30000;
+
+/** True if something accepts TCP connections on the port (an editor, busy or not). */
+export function isPortOpen(port: number, timeoutMs = 1000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const sock = net.connect({ port, host: "127.0.0.1" });
+    const done = (open: boolean) => { sock.destroy(); resolve(open); };
+    sock.setTimeout(timeoutMs, () => done(false));
+    sock.once("connect", () => done(true));
+    sock.once("error", () => done(false));
+  });
 }
 
 export async function isUEHealthy(): Promise<boolean> {
@@ -179,7 +193,8 @@ export async function spawnAndWait(): Promise<string | null> {
 
   const uproject = findUProject();
   if (!uproject) {
-    return `No .uproject file found in ${UE_PROJECT_DIR}`;
+    return `No editor answered on port ${UE_PORT}, and no .uproject file was found in ${UE_PROJECT_DIR} to start a headless one. ` +
+      "Open the project in the editor, or set UE_PROJECT_DIR (and UE_PORT if the editor serves another port).";
   }
 
   const logPath = path.join(UE_PROJECT_DIR, "Saved", "Logs", "BlueprintMCP_server.log");
@@ -237,6 +252,20 @@ export async function ensureUE(): Promise<string | null> {
 
   state.editorMode = false;
 
+  // CLAUDE-NOTE: a busy editor (long Python, a heavy frame, shader compiles) can miss the 2 s health check while its
+  // port is open. Spawning a commandlet then is wrong twice over: the port is taken, and the error it ends in ("No
+  // .uproject file found") hides the real cause. If something we did not start is listening, wait for it instead.
+  if (!state.ueProcess && !state.startupPromise && await isPortOpen(UE_PORT)) {
+    const deadline = Date.now() + BUSY_WAIT_MS;
+    while (Date.now() < deadline) {
+      const h = await getUEHealth(10000);
+      if (h) { state.editorMode = h.mode === "editor"; return null; }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return `Something is listening on port ${UE_PORT} but did not answer /api/health within ${BUSY_WAIT_MS / 1000} s. ` +
+      "The editor is probably busy (a long Python call, a heavy render, shader compiles or a modal dialog). Try again when it is idle.";
+  }
+
   // If another call is already starting the server, wait on the same promise
   if (state.startupPromise) {
     return state.startupPromise;
@@ -259,13 +288,27 @@ export async function ensureUE(): Promise<string | null> {
 
 // --- HTTP helpers ---
 
+// CLAUDE-NOTE: the plugin never sets a 404 itself, so a 404 is UE's router saying the route does not exist: the
+// editor runs a plugin copy older than this server. Its body has no `error` field, and tools then crashed on missing
+// data ("Cannot read properties of undefined (reading 'map')"). Turn it into an error every tool already reports.
+export async function readUEResponse(resp: Response, endpoint: string): Promise<any> {
+  if (resp.status === 404) {
+    const route = endpoint.split("?")[0];
+    return {
+      error: `The editor on port ${UE_PORT} has no ${route} route: its BlueprintMCP plugin is older than this MCP server. ` +
+        "Update the plugin copy in that project (pull, rebuild, restart the editor) to use this tool.",
+    };
+  }
+  return resp.json();
+}
+
 export async function ueGet(endpoint: string, params: Record<string, string> = {}): Promise<any> {
   const url = new URL(endpoint, UE_BASE_URL);
   for (const [k, v] of Object.entries(params)) {
     if (v) url.searchParams.set(k, v);
   }
   const resp = await fetch(url.toString(), { headers: UE_HEADERS, signal: AbortSignal.timeout(300000) }); // 5 min for search
-  return resp.json();
+  return readUEResponse(resp, endpoint);
 }
 
 export async function uePost(endpoint: string, body: Record<string, any>): Promise<any> {
@@ -275,5 +318,5 @@ export async function uePost(endpoint: string, body: Record<string, any>): Promi
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(300000), // 5 min for compile+save
   });
-  return resp.json();
+  return readUEResponse(resp, endpoint);
 }
