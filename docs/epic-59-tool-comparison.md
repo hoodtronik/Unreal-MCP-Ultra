@@ -18,6 +18,8 @@ Only Epic's tool list was used; none of Epic's code is in this repository.
 **Update, pack 5 (403 tools):** the rows marked *pack 5* below have since been closed or narrowed. The summary counts
 are those of the first measurement and were not recomputed.
 
+**Update, pack 6 (408 tools):** the rows marked *pack 6* (structs, abilities, EQS, gameplay cues, texture pixels).
+
 ## Summary
 
 | Verdict | Toolsets | Epic tools in them |
@@ -59,13 +61,13 @@ On UE 5.8 and later, everything in the Partly and Missing rows is still reachabl
 | SourceControlHelpers (38) | `source_control`: status, changelists, check out, add, revert | Submit, sync and discard are left out on purpose |
 | StaticMeshToolset (22) | `get_mesh_report`, `mesh_setup` (Nanite, LODs, collision) | *Pack 5:* `import_files` imports mesh files |
 | SkeletalMeshToolset (22) | `get_skeleton`, socket tools | Morph target list. *Pack 5:* `import_files`, `physics_asset` (create with `assignToMesh`) |
-| UserDefinedStructToolset (14) | `create_struct`, `add_struct_property`, `remove_struct_property` | Renaming, reordering, default values |
+| UserDefinedStructToolset (14) | `create_struct`, `add_struct_property`, `remove_struct_property` | *Pack 6:* `edit_struct` renames, reorders, sets defaults and tooltips. Type changes stay remove + add |
 | UserDefinedEnumToolset (8) | `create_enum`, `edit_enum` | *Pack 5:* covered |
 | DataTableToolset (11) | `create_data_table`, `data_table` | *Pack 5:* covered |
 | CurveTableToolset (10) | `create_curve_table` | Reading and editing curves |
 | SoundWaveToolset (2) | `sound_render` writes WAV, `audio_report`, `audio_setup` | *Pack 5:* `import_files` imports audio files |
 | PrimitiveToolset (4) | `add_component`, `spawn_actor` | One-call cube, sphere, cylinder, cone |
-| GASToolsets: GameplayAbility (1), AttributeSet (2) | `gameplay_effect` | Creating ability Blueprints, listing attribute sets |
+| GASToolsets: GameplayAbility (1), AttributeSet (2) | `gameplay_effect` | *Pack 6:* `gameplay_ability` (tags, cost, cooldown, policies). Attribute sets are listed by `gameplay_effect action=list`; making them is C++ |
 | InputToolset (2) | `input_setup` (actions and mapping contexts) | *Pack 5:* `pie_input` |
 | PerfToolset: Stats (4), CsvProfiler (5), GpuProfiler (1) | `perf_capture`, `get_frame_timing` | Reading CSV profiler files, per-pass GPU profile |
 | SlateInspectorToolset (30), WidgetFinderSubsystem (8) | `ui_find`, `ui_click`, `ui_set_text` | The full editor UI tree and its properties |
@@ -78,10 +80,10 @@ On UE 5.8 and later, everything in the Partly and Missing rows is still reachabl
 |---|---|---|
 | PhysicsAssetToolset (17) | Bodies, shapes and constraints of a physics asset | *Pack 5:* `physics_asset` (bodies, shapes, constraint limits) |
 | NavMeshToolset (21) | Read-only questions about the navigation mesh, path finding | *Pack 5:* `nav_query` (info, path, project, random, rebuild) |
-| EnvironmentQueryToolset (14) | EQS queries for AI | Yes, pairs with behavior trees |
-| GameplayCueToolset (7), AbilitySystemInspectorToolset (4) | Gameplay cues; live abilities, effects and attributes of an actor | *Pack 5:* `ability_inspect` for the live part. Gameplay cues still missing |
+| EnvironmentQueryToolset (14) | EQS queries for AI | *Pack 6:* `eqs` (generators and tests as text, run in the editor level or the game) |
+| GameplayCueToolset (7), AbilitySystemInspectorToolset (4) | Gameplay cues; live abilities, effects and attributes of an actor | *Pack 5:* `ability_inspect` for the live part. *Pack 6:* `gameplay_cue` (static and actor notifies, cue tags) |
 | ConfigSettingsToolset (12) | Project and editor settings by section | *Pack 5:* `project_settings` |
-| TextureToolset (4) | Import an image, read pixels, export PNG | *Pack 5:* `import_files` imports images. Reading pixels still missing |
+| TextureToolset (4) | Import an image, read pixels, export PNG | *Pack 5:* `import_files` imports images. *Pack 6:* `texture_pixels` (values, region statistics, PNG/EXR export) |
 | StringTableToolset (9) | Localisation string tables | Maybe |
 | CurveAtlasToolset (13) | Colour gradient atlases | Maybe |
 | PluginToolset (24), LiveCodingToolset (3) | Create and enable plugins, compile C++ in the running editor | Maybe, for C++ projects |

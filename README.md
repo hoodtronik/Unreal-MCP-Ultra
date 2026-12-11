@@ -57,7 +57,7 @@ The Voxel Sandbox → StaticMesh baker adds:
 
 ## Tools
 
-The MCP server exposes **403 tools**, grouped by area below. Every mutation tool supports a
+The MCP server exposes **408 tools**, grouped by area below. Every mutation tool supports a
 `dryRun` parameter where applicable and returns human-readable summaries with `nextSteps` hints.
 
 **Scripting / Python**
@@ -191,6 +191,8 @@ The MCP server exposes **403 tools**, grouped by area below. Every mutation tool
 - `physics_asset` — read, create (fitted to a skeletal mesh) and change bodies, shapes and constraint limits.
 - `nav_query` — nav mesh info, find a path, is a point walkable, random reachable point (editor level or running game).
 - `pie_input` — press an Enhanced Input action in the running game, value read back · `ability_inspect` — live abilities, attributes, effects and tags of an actor.
+- `edit_struct` — rename, reorder, default values and tooltips of struct members · `texture_pixels` — pixel values and region statistics of a texture or render target, PNG export.
+- `gameplay_ability` — tags, cost, cooldown and policies of an ability · `gameplay_cue` — cue notifies for GameplayCue tags · `eqs` — Environment Queries as text, run for an actor.
 
 **Groom**
 - `list_groom_bindings` · `duplicate_groom_binding` · `rebuild_groom_bindings` · `set_groom_binding_target_mesh`
