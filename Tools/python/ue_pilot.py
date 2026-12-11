@@ -27,9 +27,10 @@ def _target(seq_path, name):
 
 def pilot(seq_path, name):
     a, _, _ = _target(seq_path, name)
+    was = LES().get_pilot_level_actor()
     LES().eject_pilot_level_actor()
     LES().pilot_level_actor(a)
-    return {"ok": True}
+    return {"ok": True, "was": was.get_actor_label() if was else None}
 
 
 def _key_transform(seq, b, frame, loc, rot):
