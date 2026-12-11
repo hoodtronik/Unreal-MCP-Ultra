@@ -138,6 +138,20 @@ A new EQS test filters AND scores with a 0-0 range: give TestPurpose=Score. Gene
 ProjectionData=(TraceMode=None). A write rebuilds the query's editor graph (node positions are lost).
 Tests: `Tools/test/tools/pack6.test.ts`; live `Tools/test/manual/pack6-e2e.mjs`, on a throwaway project only.
 
+## Engine upgrade, LED plates, curves, morphs and events: job -> tool map
+
+- Moving a project to a new engine: upgrade_check (reads the CLOSED project and both installed engines from disk; no
+  editor, changes nothing): missing, renamed or Fab-only plugins, prebuilt plugins, C++ to rebuild, assets that use them
+- LED video plates: media_plate check (codec, size, frame rate, gaps, EXR compression, which codec plugin plays it) ->
+  create (MS_ source + a Media Plate actor, or MP_/MT_ player and texture for a material) -> status (is it playing)
+- Data: curve_table (read/write rows, each row its own key times) · morph_targets (list, rename, remove)
+- Sequencer: seq_events (event keys calling a function on a bound actor, e.g. SetActorHiddenInGame; C++ names)
+Python-backed (no C++), need a full editor. On 5.6, curve_table and morph rename/remove say they need 5.8 (5.6's Python
+has no calls for them), and seq_events cannot read back an event's function name. A Media Plate is selected with
+SelectMediaSourceAsset; writing its media_plate_resource reads back but plays nothing. Image sequences play at the
+rate set on their source (24 unless set). Never ask SequencerTools for bound objects over an open range: it asserts.
+Tests: `Tools/test/unit/pack7.test.ts`; live `Tools/test/manual/pack7-e2e.mjs` (UE_PORT must be set, not 9847).
+
 ## Using the MCP server
 
 - **Connecting a client:** see `docs/mcp-clients.md` (Claude Code, Claude Desktop, Cursor,
