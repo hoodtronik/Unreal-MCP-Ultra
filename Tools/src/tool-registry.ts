@@ -11,6 +11,7 @@ import { registerWidgetTextTools } from "./tools/widget-text.js";
 import { registerGameSystemsTools } from "./tools/game-systems.js";
 import { registerStateTreeTools } from "./tools/state-tree.js";
 import { registerContentPlayTools } from "./tools/content-play.js";
+import { registerPack6Tools } from "./tools/pack6.js";
 import { registerAudioTools } from "./tools/audio.js";
 import { registerInterfaceTools } from "./tools/interfaces.js";
 import { registerDispatcherTools } from "./tools/dispatchers.js";
@@ -133,6 +134,7 @@ export const TOOL_REGISTRATIONS: ToolRegistration[] = [
   { register: registerGameSystemsTools, category: "Game Systems (AI, Tags, Abilities, Input)" },
   { register: registerStateTreeTools, category: "StateTree and View Models (optional sibling plugin)" },
   { register: registerContentPlayTools, category: "Import, Data Tables, Navigation and Play-time Checks" },
+  { register: registerPack6Tools, category: "Structs, Texture Pixels, Abilities, Gameplay Cues and EQS" },
   { register: registerInterfaceTools, category: "Blueprint Interfaces" },
   { register: registerDispatcherTools, category: "Blueprint Event Dispatchers" },
   { register: registerComponentTools, category: "Blueprint Components" },

@@ -779,6 +779,16 @@ bool FBlueprintMCPServer::Start(int32 InPort, bool bEditorMode)
 		QueuedHandler(TEXT("physicsAsset")));
 	Router->BindRoute(FHttpPath(TEXT("/api/pie-input")), EHttpServerRequestVerbs::VERB_POST,
 		QueuedHandler(TEXT("pieInput")));
+	Router->BindRoute(FHttpPath(TEXT("/api/gameplay-ability")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("gameplayAbility")));
+	Router->BindRoute(FHttpPath(TEXT("/api/gameplay-cue")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("gameplayCue")));
+	Router->BindRoute(FHttpPath(TEXT("/api/edit-struct")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("editStruct")));
+	Router->BindRoute(FHttpPath(TEXT("/api/texture-pixels")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("texturePixels")));
+	Router->BindRoute(FHttpPath(TEXT("/api/env-query")), EHttpServerRequestVerbs::VERB_POST,
+		QueuedHandler(TEXT("envQuery")));
 	Router->BindRoute(FHttpPath(TEXT("/api/gas-info")), EHttpServerRequestVerbs::VERB_GET,
 		QueuedHandler(TEXT("gasInfo")));
 	Router->BindRoute(FHttpPath(TEXT("/api/gameplay-effect")), EHttpServerRequestVerbs::VERB_POST,
@@ -1704,6 +1714,11 @@ void FBlueprintMCPServer::RegisterHandlers()
 	HandlerMap.Add(TEXT("editEnum"), [this](const TMap<FString, FString>&, const FString& B) { return HandleEditEnum(B); });
 	HandlerMap.Add(TEXT("physicsAsset"), [this](const TMap<FString, FString>&, const FString& B) { return HandlePhysicsAsset(B); });
 	HandlerMap.Add(TEXT("pieInput"), [this](const TMap<FString, FString>&, const FString& B) { return HandlePieInput(B); });
+	HandlerMap.Add(TEXT("gameplayAbility"), [this](const TMap<FString, FString>&, const FString& B) { return HandleGameplayAbility(B); });
+	HandlerMap.Add(TEXT("gameplayCue"), [this](const TMap<FString, FString>&, const FString& B) { return HandleGameplayCue(B); });
+	HandlerMap.Add(TEXT("editStruct"), [this](const TMap<FString, FString>&, const FString& B) { return HandleEditStruct(B); });
+	HandlerMap.Add(TEXT("texturePixels"), [this](const TMap<FString, FString>&, const FString& B) { return HandleTexturePixels(B); });
+	HandlerMap.Add(TEXT("envQuery"), [this](const TMap<FString, FString>&, const FString& B) { return HandleEnvQuery(B); });
 	HandlerMap.Add(TEXT("gasInfo"), [this](const TMap<FString, FString>& P, const FString&) { return HandleGasInfo(P); });
 	HandlerMap.Add(TEXT("gameplayEffect"), [this](const TMap<FString, FString>&, const FString& B) { return HandleGameplayEffect(B); });
 	HandlerMap.Add(TEXT("renameAsset"),             [this](const TMap<FString, FString>&, const FString& B) { return HandleRenameAsset(B); });

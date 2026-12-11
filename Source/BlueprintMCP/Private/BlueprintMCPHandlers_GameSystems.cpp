@@ -396,6 +396,17 @@ FString FBlueprintMCPServer::HandleGasInfo(const TMap<FString, FString>& Params)
 	};
 	Result->SetArrayField(TEXT("effects"), Blueprints(TEXT("GameplayEffect")));
 	Result->SetArrayField(TEXT("abilities"), Blueprints(TEXT("GameplayAbility")));
+	FJsonValues Cues = Blueprints(TEXT("GameplayCueNotify_Static"));
+	Cues.Append(Blueprints(TEXT("GameplayCueNotify_Actor")));
+	Result->SetArrayField(TEXT("cues"), Cues);
+	TArray<FString> CueTags;
+	const FGameplayTag CueRoot = UGameplayTagsManager::Get().RequestGameplayTag(TEXT("GameplayCue"), /*ErrorIfNotFound=*/false);
+	if (CueRoot.IsValid())
+	{
+		for (const FGameplayTag& Tag : UGameplayTagsManager::Get().RequestGameplayTagChildren(CueRoot)) CueTags.Add(Tag.ToString());
+	}
+	CueTags.Sort();
+	Result->SetArrayField(TEXT("cueTags"), Strings(CueTags));
 
 	const UScriptStruct* Data = FindObject<UScriptStruct>(nullptr, TEXT("/Script/GameplayAbilities.GameplayAttributeData"));
 	TArray<UClass*> Classes;
@@ -433,6 +444,39 @@ FString FBlueprintMCPServer::HandleGasInfo(const TMap<FString, FString>& Params)
 FString FBlueprintMCPServer::HandleGameplayEffect(const FString& Body)
 {
 	using namespace BPMCPGameSystems;
+	UClass* Base = GasClass(TEXT("GameplayEffect"));
+	return Base ? EditGasBlueprint(Body, Base, TEXT("Gameplay Effect")) : MakeErrorJson(GasOff);
+}
+
+FString FBlueprintMCPServer::HandleGameplayAbility(const FString& Body)
+{
+	using namespace BPMCPGameSystems;
+	UClass* Base = GasClass(TEXT("GameplayAbility"));
+	return Base ? EditGasBlueprint(Body, Base, TEXT("Gameplay Ability")) : MakeErrorJson(GasOff);
+}
+
+// A cue notify is either a static one (no actor, for one-off effects) or an actor one (spawned, for looping effects).
+FString FBlueprintMCPServer::HandleGameplayCue(const FString& Body)
+{
+	using namespace BPMCPGameSystems;
+	UClass* Static = GasClass(TEXT("GameplayCueNotify_Static"));
+	UClass* Actor = GasClass(TEXT("GameplayCueNotify_Actor"));
+	if (!Static || !Actor) return MakeErrorJson(GasOff);
+	const TSharedPtr<FJsonObject> Json = ParseBodyJson(Body);
+	if (!Json.IsValid()) return MakeErrorJson(TEXT("Invalid JSON body"));
+	FString Path, Parent;
+	Json->TryGetStringField(TEXT("path"), Path);
+	Json->TryGetStringField(TEXT("parent"), Parent);
+	UClass* Base = Static;
+	if (const UBlueprint* BP = Load<UBlueprint>(Path)) { if (BP->GeneratedClass && BP->GeneratedClass->IsChildOf(Actor)) Base = Actor; }
+	else if (!Parent.IsEmpty() && FindClass(Parent, Actor)) Base = Actor;
+	return EditGasBlueprint(Body, Base, TEXT("Gameplay Cue Notify"));
+}
+
+// Gameplay Effects, Abilities and Cue Notifies are all Blueprints whose class defaults hold everything: one way to edit them.
+FString FBlueprintMCPServer::EditGasBlueprint(const FString& Body, UClass* EffectClass, const TCHAR* Kind)
+{
+	using namespace BPMCPGameSystems;
 	const TSharedPtr<FJsonObject> Json = ParseBodyJson(Body);
 	if (!Json.IsValid()) return MakeErrorJson(TEXT("Invalid JSON body"));
 	FString Path, ParentName;
@@ -440,8 +484,6 @@ FString FBlueprintMCPServer::HandleGameplayEffect(const FString& Body)
 	Json->TryGetStringField(TEXT("path"), Path);
 	Json->TryGetBoolField(TEXT("dryRun"), bDryRun);
 	if (Path.IsEmpty()) return MakeErrorJson(TEXT("Missing required field: path"));
-	UClass* EffectClass = GasClass(TEXT("GameplayEffect"));
-	if (!EffectClass) return MakeErrorJson(GasOff);
 	const bool bWrite = Json->HasField(TEXT("props")) || Json->HasField(TEXT("modifiers")) || Json->HasField(TEXT("components")) || Json->HasField(TEXT("parent"));
 	if (bWrite && GEditor && GEditor->PlayWorld) return MakeErrorJson(TEXT("Play-in-editor is running. Stop it first"));
 
@@ -460,20 +502,20 @@ FString FBlueprintMCPServer::HandleGameplayEffect(const FString& Body)
 
 	UBlueprint* BP = Load<UBlueprint>(Path);
 	const bool bNew = !BP;
-	if (BP && (!BP->GeneratedClass || !BP->GeneratedClass->IsChildOf(EffectClass))) return MakeErrorJson(FString::Printf(TEXT("'%s' is not a Gameplay Effect"), *Path));
+	if (BP && (!BP->GeneratedClass || !BP->GeneratedClass->IsChildOf(EffectClass))) return MakeErrorJson(FString::Printf(TEXT("'%s' is not a %s"), *Path, Kind));
 	UClass* ParentClass = BP ? BP->GeneratedClass->GetSuperClass() : EffectClass;
 	if (bNew)
 	{
-		if (!bWrite) return MakeErrorJson(FString::Printf(TEXT("There is no Gameplay Effect at '%s'"), *Path));
+		if (!bWrite) return MakeErrorJson(FString::Printf(TEXT("There is no %s at '%s'"), Kind, *Path));
 		const FString Error = WhyNotNew(Path);
 		if (!Error.IsEmpty()) return MakeErrorJson(Error);
 		if (Json->TryGetStringField(TEXT("parent"), ParentName) && !ParentName.IsEmpty())
 		{
 			ParentClass = FindClass(ParentName, EffectClass);
-			if (!ParentClass) return MakeErrorJson(FString::Printf(TEXT("'%s' is not a Gameplay Effect to derive from"), *ParentName));
+			if (!ParentClass) return MakeErrorJson(FString::Printf(TEXT("'%s' is not a %s to derive from"), *ParentName, Kind));
 		}
 	}
-	else if (Json->HasField(TEXT("parent"))) Problems.Add(0, TEXT("parent can only be given for a new effect (reparent_blueprint changes it later)"));
+	else if (Json->HasField(TEXT("parent"))) Problems.Add(0, TEXT("parent can only be given for a new asset (reparent_blueprint changes it later)"));
 
 	TSharedRef<FJsonObject> Result = MakeShared<FJsonObject>();
 	TArray<FString> Warnings;
@@ -499,7 +541,7 @@ FString FBlueprintMCPServer::HandleGameplayEffect(const FString& Body)
 			if (bNew) BP = FKismetEditorUtilities::CreateBlueprint(ParentClass, CreatePackage(*Path), *FPackageName::GetShortName(Path), BPTYPE_Normal, UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 			if (!BP) return MakeErrorJson(TEXT("The Blueprint could not be created"));
 			{
-				const FScopedTransaction Transaction(FText::FromString(TEXT("Edit gameplay effect")));
+				const FScopedTransaction Transaction(FText::FromString(FString::Printf(TEXT("Edit %s"), Kind)));
 				Apply(BP->GeneratedClass->GetDefaultObject(), *Json, Problems);
 			}
 			if (bNew) FAssetRegistryModule::AssetCreated(BP);
@@ -516,7 +558,7 @@ FString FBlueprintMCPServer::HandleGameplayEffect(const FString& Body)
 		Describe(Defaults, Parent, Result);
 		Warnings = Validate(Defaults, nullptr);
 	}
-	UE_LOG(LogTemp, Display, TEXT("BlueprintMCP: gameplay effect '%s'%s: %d problems"), *Path, bWrite ? TEXT(" (write)") : TEXT(""), Problems.Items.Num());
+	UE_LOG(LogTemp, Display, TEXT("BlueprintMCP: %s '%s'%s: %d problems"), Kind, *Path, bWrite ? TEXT(" (write)") : TEXT(""), Problems.Items.Num());
 	Result->SetStringField(TEXT("path"), Path);
 	Result->SetBoolField(TEXT("success"), !Problems.Any() && (!bWrite || bDryRun || bSaved));
 	Result->SetBoolField(TEXT("written"), bWrite && !bDryRun && !Problems.Any());

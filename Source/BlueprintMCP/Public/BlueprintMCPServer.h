@@ -272,6 +272,12 @@ private:
 	FString HandleEditEnum(const FString& Body);
 	FString HandlePhysicsAsset(const FString& Body);
 	FString HandlePieInput(const FString& Body);
+	FString HandleGameplayAbility(const FString& Body);
+	FString HandleGameplayCue(const FString& Body);
+	FString EditGasBlueprint(const FString& Body, UClass* Base, const TCHAR* Kind);
+	FString HandleEditStruct(const FString& Body);
+	FString HandleTexturePixels(const FString& Body);
+	FString HandleEnvQuery(const FString& Body);
 	FString HandleGasInfo(const TMap<FString, FString>& Params);
 	FString HandleGameplayEffect(const FString& Body);
 	FString HandleRenameAsset(const FString& Body);
