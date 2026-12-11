@@ -23,18 +23,23 @@ export function xformGap(a: { location: number[]; rotation: number[] }, b: { loc
   return { cm, deg };
 }
 
-// CLAUDE-NOTE (2026-12-11, live SBOP 5.6.1): piloting a CineCamera gives the viewport the camera's FOV, and ejecting
-// keeps it (90 -> 37.5 stayed after eject). So the viewport's own FOV is noted when a pilot starts from a free viewport
-// (not when switching from one camera to another, which would note the first camera's FOV) and put back on eject.
-// Kept in the server process: if the server restarts mid-pilot, eject simply leaves the FOV as it is.
-let fovBeforePilot: number | null = null;
+// CLAUDE-NOTE (2026-12-11, live SBOP 5.6.1): piloting moves the viewport onto the camera and gives it the camera's FOV,
+// and ejecting leaves both (the view stayed at the camera, 90 -> 37.5 FOV stayed). So the viewport's own view (place,
+// rotation, FOV) is noted when a pilot starts from a free viewport (not when switching from one camera to another, which
+// would note the first camera's view) and put back on eject, then read back. Kept in the server process: if the server
+// restarts mid-pilot, eject simply leaves the view where the camera was, as the editor's own Eject does.
+type View = { location: { x: number; y: number; z: number }; rotation: { pitch: number; yaw: number; roll: number }; fov: number };
+let viewBeforePilot: View | null = null;
+
+const asXform = (v: View) => ({ location: [v.location.x, v.location.y, v.location.z], rotation: [v.rotation.pitch, v.rotation.yaw, v.rotation.roll] });
+const isView = (v: any): v is View => v && typeof v.fov === "number" && v.location && v.rotation;
 
 export function registerViewportPilotTools(server: McpServer): void {
   server.tool(
     "viewport_pilot",
     "PILOT a camera in the level viewport (look through it, as the editor's 'Pilot' does) - a sequence camera binding " +
       "(with `sequence`) or a level actor - optionally move it (`moveTo`: keyed at `frame` for a sequence camera, moved " +
-      "directly for a level actor) or `eject`. VERIFIED: the viewport's transform equals the camera's after the change.",
+      "directly for a level actor) or `eject` (the viewport goes back to its place and FOV from before the pilot). VERIFIED: the viewport's transform equals the camera's after the change.",
     {
       camera: z.string().optional().describe("Camera binding name (with sequence) or level actor label."),
       sequence: z.string().optional(),
@@ -47,20 +52,24 @@ export function registerViewportPilotTools(server: McpServer): void {
       if (a.eject) {
         const r = await run("eject()", {});
         if (!r.ok || r.pilot) return text(`Eject failed: ${r.error ?? `still piloting ${r.pilot}`}`, true);
-        if (fovBeforePilot === null) return text("Ejected: the viewport is free again.");
-        const want = fovBeforePilot;
-        const set = await uePost("/api/set-viewport-camera", { fov: want });
-        if (set.error || typeof set.fov !== "number" || Math.abs(set.fov - want) > 0.01) {
-          return text(`Ejected, but the viewport FOV could not be put back to ${want}: ${set.error ?? `it reads ${set.fov}`}  <-`, true);
+        if (viewBeforePilot === null) return text("Ejected: the viewport is free again (no earlier view noted, so it stays where the camera was).");
+        const want = viewBeforePilot;
+        const set = await uePost("/api/set-viewport-camera", { location: want.location, rotation: want.rotation, fov: want.fov });
+        const got = set.error ? set : await uePost("/api/get-viewport-camera", {});
+        const where = (v: View) => `(${v.location.x.toFixed(1)}, ${v.location.y.toFixed(1)}, ${v.location.z.toFixed(1)}) pitch ${v.rotation.pitch.toFixed(1)} yaw ${v.rotation.yaw.toFixed(1)}, FOV ${v.fov.toFixed(1)}`;
+        if (!isView(got)) return text(`Ejected, but the earlier view could not be put back: ${got.error ?? "no read-back"}  <-`, true);
+        const gap = xformGap(asXform(got), asXform(want));
+        if (gap.cm > 0.5 || gap.deg > 0.5 || Math.abs(got.fov - want.fov) > 0.01) {
+          return text(`Ejected, but the view reads ${where(got)}, not the earlier ${where(want)}  <-`, true);
         }
-        fovBeforePilot = null;
-        return text(`Ejected: the viewport is free again, FOV back to ${want.toFixed(1)}.`);
+        viewBeforePilot = null;
+        return text(`Ejected: the viewport is back where it was before piloting: ${where(got)}.`);
       }
       if (!a.camera) return text("camera is required", true);
       const before = await uePost("/api/get-viewport-camera", {});
       const p = await run("pilot(P['s'], P['c'])", { s: a.sequence ?? null, c: a.camera });
       if (!p.ok) return text(`Error: ${p.error}`, true);
-      if (!p.was && typeof before.fov === "number") fovBeforePilot = before.fov;
+      if (!p.was && isView(before)) viewBeforePilot = { location: before.location, rotation: before.rotation, fov: before.fov };
       const lines: string[] = [];
       if (a.moveTo) {
         const m = await run("pilot_move(P['s'], P['c'], P['l'], P['r'], P['f'])", { s: a.sequence ?? null, c: a.camera, l: a.moveTo.location, r: a.moveTo.rotation ?? null, f: a.moveTo.frame ?? 0 });
