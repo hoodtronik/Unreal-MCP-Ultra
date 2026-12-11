@@ -57,7 +57,7 @@ The Voxel Sandbox → StaticMesh baker adds:
 
 ## Tools
 
-The MCP server exposes **408 tools**, grouped by area below. Every mutation tool supports a
+The MCP server exposes **413 tools**, grouped by area below. Every mutation tool supports a
 `dryRun` parameter where applicable and returns human-readable summaries with `nextSteps` hints.
 
 **Scripting / Python**
@@ -193,6 +193,11 @@ The MCP server exposes **408 tools**, grouped by area below. Every mutation tool
 - `pie_input` — press an Enhanced Input action in the running game, value read back · `ability_inspect` — live abilities, attributes, effects and tags of an actor.
 - `edit_struct` — rename, reorder, default values and tooltips of struct members · `texture_pixels` — pixel values and region statistics of a texture or render target, PNG export.
 - `gameplay_ability` — tags, cost, cooldown and policies of an ability · `gameplay_cue` — cue notifies for GameplayCue tags · `eqs` — Environment Queries as text, run for an actor.
+
+**Engine upgrade, LED video plates and small editors**
+- `upgrade_check` — reads a closed project and both engines and lists what breaks when moving it to a new engine (e.g. 5.6 -> 5.8): missing, renamed or Fab-only plugins, prebuilt plugins, assets that use them.
+- `media_plate` — measure a video file or image sequence against the wall (codec, size, frame rate, gaps), make a Media Plate or a Media Player + Texture for it, read what a plate is playing.
+- `curve_table` — read and edit Curve Table rows (5.8+) · `morph_targets` — list, rename and remove morph targets of a skeletal mesh (rename/remove 5.8+) · `seq_events` — event keys in a Level Sequence that call a function on a bound actor.
 
 **Groom**
 - `list_groom_bindings` · `duplicate_groom_binding` · `rebuild_groom_bindings` · `set_groom_binding_target_mesh`

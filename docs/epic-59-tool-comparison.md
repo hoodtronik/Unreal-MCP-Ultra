@@ -20,6 +20,9 @@ are those of the first measurement and were not recomputed.
 
 **Update, pack 6 (408 tools):** the rows marked *pack 6* (structs, abilities, EQS, gameplay cues, texture pixels).
 
+**Update, pack 7 (413 tools):** the rows marked *pack 7* (curve tables, morph targets, Sequencer event keys, media),
+plus `upgrade_check`, which Epic does not have: a 5.6 -> 5.8 readiness check that reads a closed project from disk.
+
 ## Summary
 
 | Verdict | Toolsets | Epic tools in them |
@@ -60,11 +63,11 @@ On UE 5.8 and later, everything in the Partly and Missing rows is still reachabl
 |---|---|---|
 | SourceControlHelpers (38) | `source_control`: status, changelists, check out, add, revert | Submit, sync and discard are left out on purpose |
 | StaticMeshToolset (22) | `get_mesh_report`, `mesh_setup` (Nanite, LODs, collision) | *Pack 5:* `import_files` imports mesh files |
-| SkeletalMeshToolset (22) | `get_skeleton`, socket tools | Morph target list. *Pack 5:* `import_files`, `physics_asset` (create with `assignToMesh`) |
+| SkeletalMeshToolset (22) | `get_skeleton`, socket tools | *Pack 5:* `import_files`, `physics_asset` (create with `assignToMesh`). *Pack 7:* `morph_targets` (list; rename and remove on 5.8+) |
 | UserDefinedStructToolset (14) | `create_struct`, `add_struct_property`, `remove_struct_property` | *Pack 6:* `edit_struct` renames, reorders, sets defaults and tooltips. Type changes stay remove + add |
 | UserDefinedEnumToolset (8) | `create_enum`, `edit_enum` | *Pack 5:* covered |
 | DataTableToolset (11) | `create_data_table`, `data_table` | *Pack 5:* covered |
-| CurveTableToolset (10) | `create_curve_table` | Reading and editing curves |
+| CurveTableToolset (10) | `create_curve_table` | *Pack 7:* `curve_table` reads and edits rows (5.8+: UE 5.6's Python cannot read curve keys) |
 | SoundWaveToolset (2) | `sound_render` writes WAV, `audio_report`, `audio_setup` | *Pack 5:* `import_files` imports audio files |
 | PrimitiveToolset (4) | `add_component`, `spawn_actor` | One-call cube, sphere, cylinder, cone |
 | GASToolsets: GameplayAbility (1), AttributeSet (2) | `gameplay_effect` | *Pack 6:* `gameplay_ability` (tags, cost, cooldown, policies). Attribute sets are listed by `gameplay_effect action=list`; making them is C++ |
@@ -72,7 +75,7 @@ On UE 5.8 and later, everything in the Partly and Missing rows is still reachabl
 | PerfToolset: Stats (4), CsvProfiler (5), GpuProfiler (1) | `perf_capture`, `get_frame_timing` | Reading CSV profiler files, per-pass GPU profile |
 | SlateInspectorToolset (30), WidgetFinderSubsystem (8) | `ui_find`, `ui_click`, `ui_set_text` | The full editor UI tree and its properties |
 | WidgetStaticAnalysisToolset (5) | `widget_preview` flags overflow | The other static checks |
-| SequencerDirectorToolset (4) | `seq_tracks` | Director Blueprint, event keys, conditions |
+| SequencerDirectorToolset (4) | `seq_tracks` | *Pack 7:* `seq_events` (event keys calling a function on a bound actor, director compiled). Conditions remain |
 
 ## Missing
 
@@ -104,7 +107,7 @@ On UE 5.8 and later, everything in the Partly and Missing rows is still reachabl
 
 | Epic toolset (tools) | Why |
 |---|---|
-| FileSystemToolset (9), MediaToolset (4) | The agent already reads and writes files and images |
+| FileSystemToolset (9), MediaToolset (4) | The agent already reads and writes files and images. *Pack 7:* `media_plate` (video and image-sequence plates for LED walls) |
 | AIAssistantToolset (2), AgentPluginToolset (2) | For Epic's own in-editor agent panel |
 | `Graph`, `Node`, `Pin` entries in Epic's list | Shared parameter types, not toolsets |
 
