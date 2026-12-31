@@ -193,6 +193,9 @@ Tests: `Tools/test/unit/pack7.test.ts`; live `Tools/test/manual/pack7-e2e.mjs` (
 
 ### Topic docs — read before working in these areas
 
+> **CLAUDE-NOTE (2026-12-31): Fab library.** To find or install something the user owns on Fab (UE 5.9), read
+> `docs/fab-library-access.md` first. It goes through `epic_call` and Epic's `FabToolset`, including the sign-in step.
+
 > **CLAUDE-NOTE (2026-08-04): LED wall background content.** If working on the 11Weeks project / Wonderwall LED stage backgrounds, read `docs/led-wall-background-content.md` first — it documents the stage pixel map, where the 21:9 / 4K background plates live, and how to import them (Virtual Textures, BC7, sharp-vs-standard model choice).
 
 > **CLAUDE-NOTE (2026-08-25): Substance Painter round-trip.** For UE ⇄ Painter texturing work (mesh export, parametric weathering materials, MEL graph builds), read `docs/ue-painter-roundtrip.md` first — it records the material-slot export trap, the MEL one-shot-rebuild rule and its crash mode, and the coverage-growth slider math. The Painter side lives in `F:\__PROJECTS\Substance-Paint-MCP` (its own agent instructions + `docs/ue-painter-workflow.md`).
