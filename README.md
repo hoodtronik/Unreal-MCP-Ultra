@@ -57,13 +57,15 @@ The Voxel Sandbox → StaticMesh baker adds:
 
 ## Tools
 
-The MCP server exposes **413 tools**, grouped by area below. Every mutation tool supports a
+The MCP server exposes **418 tools**, grouped by area below. Every mutation tool supports a
 `dryRun` parameter where applicable and returns human-readable summaries with `nextSteps` hints.
 
 **Scripting / Python**
 - `run_python` — execute Unreal Editor Python and return captured output. Full reflected editor API
   (`EditorAssetLibrary`, `EditorActorSubsystem`, the PCG framework, etc.). The escape hatch for
   anything without a dedicated tool.
+- `python_job` — the same for work that takes longer than one request may last (5 minutes): start, progress, output, cancel.
+  A script with a `steps()` generator keeps the editor responsive between its steps.
 - `discover_python_class` · `discover_python_search` — introspect the reflected Python API: dump a
   class's methods/properties, or search across the API surface for a name.
 
@@ -198,6 +200,13 @@ The MCP server exposes **413 tools**, grouped by area below. Every mutation tool
 - `upgrade_check` — reads a closed project and both engines and lists what breaks when moving it to a new engine (e.g. 5.6 -> 5.8): missing, renamed or Fab-only plugins, prebuilt plugins, assets that use them.
 - `media_plate` — measure a video file or image sequence against the wall (codec, size, frame rate, gaps), make a Media Plate or a Media Player + Texture for it, read what a plate is playing.
 - `curve_table` — read and edit Curve Table rows (5.8+) · `morph_targets` — list, rename and remove morph targets of a skeletal mesh (rename/remove 5.8+) · `seq_events` — event keys in a Level Sequence that call a function on a bound actor.
+
+**Looking at levels, VR timing, MetaHumans and Fab (Python-backed, no C++ rebuild; run live on 5.9)**
+- `view_stills` — sharp stills of many viewpoints in one call, up to 8K, in the look of the level viewport; returned together as one small contact sheet, and each file checked (size, black, empty, wrong camera).
+- `level_timing` — frame time of a saved level run as a game in its own process, both eyes for VR, against a frame-rate budget, with the most expensive GPU passes; warns when something else is using the graphics card.
+- `metahuman` — what each MetaHuman Character still needs; rig, skin textures and build for a whole folder of them as a background job (5.8+; rig and textures use Epic's servers).
+- `fab_library` — search the user's Fab library or the store, install what is owned or free, and report when it has arrived, where, and how large it is (5.9 with Epic's MCP server).
+- `retarget_animations` also takes a whole folder and checks the hands; `retarget_align_pose` can leave the back alone (`bones: "limbs"`, for MetaHumans).
 
 **Groom**
 - `list_groom_bindings` · `duplicate_groom_binding` · `rebuild_groom_bindings` · `set_groom_binding_target_mesh`

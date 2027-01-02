@@ -55,7 +55,8 @@ Every tool below sets its result from a MEASURED readback (bones, renders, files
 - Anim Blueprints / blending: anim_bp_check · anim_bp_drive · add_anim_node · anim_node_measure · anim_transition_rule ·
   create_blend_space · blend_space_check · aim_offset_check · anim_montage · anim_dynamic_montage · set_blend_profile ·
   create_mirror_table · pose_search_build · rt_live
-- Retarget / IK: ikrig_create · retarget_setup · retarget_align_pose · retarget_animations
+- Retarget / IK: ikrig_create · retarget_setup · retarget_align_pose (MetaHuman target: bones "limbs") · retarget_animations
+  (clips or a whole folder; also checks the hands)
 - Sequencer: seq_bind · seq_tracks (fade, marks, mute/lock, material keys) · seq_property · seq_curve ·
   seq_subsequence · seq_master (shots track + audio) · seq_light
 - Camera / shot: shot_camera · shot_camera_follow · shot_rig (dolly/crane) · shot_camera_shake · shot_frame_check ·
@@ -152,6 +153,23 @@ SelectMediaSourceAsset; writing its media_plate_resource reads back but plays no
 rate set on their source (24 unless set). Never ask SequencerTools for bound objects over an open range: it asserts.
 Tests: `Tools/test/unit/pack7.test.ts`; live `Tools/test/manual/pack7-e2e.mjs` (UE_PORT must be set, not 9847).
 
+## Looking at levels, long jobs, VR timing, MetaHumans and Fab: job -> tool map
+
+<!-- CLAUDE-NOTE (2027-01-02): added while building a VR piece on UE 5.9; each came from something that went wrong there. -->
+
+- Review a scene: view_stills (many viewpoints, any size, one contact sheet back). After building or changing a set, look at it
+  from where the player stands, all round and close up, before calling it done. viewport_capture stays for one quick look.
+- Work longer than run_python's 5 minutes (imports, bakes, batch edits, play-throughs): python_job. Write it as
+  `def steps():` with a `yield "text"` after each item, so that the editor keeps answering and the job can be cancelled.
+- Is it fast enough: level_timing (saved level, its own process, `stereo` for VR). Close the editor first. Compare GPU passes
+  rather than totals when its report says something else was using the card.
+- MetaHumans: metahuman status -> finish (rig, textures, build; a folder at a time). rig sends the face to Epic's servers:
+  ask the user first, always for a real person's face.
+- Assets the user owns on Fab: fab_library search -> install. It reports folders and size, and whether Git would pick them up.
+All are TypeScript and Python, no C++. view_stills, python_job and metahuman need a full editor; fab_library needs UE 5.9 with Epic's
+MCP server on; level_timing needs no editor. Run live on 5.9.0 only so far.
+Tests: `Tools/test/unit/pack8.test.ts`; live `Tools/test/manual/pack8-e2e.mjs` (UE_PORT must be set, not 9847).
+
 ## Using the MCP server
 
 - **Connecting a client:** see `docs/mcp-clients.md` (Claude Code, Claude Desktop, Cursor,
@@ -192,6 +210,9 @@ Tests: `Tools/test/unit/pack7.test.ts`; live `Tools/test/manual/pack7-e2e.mjs` (
 > for 5.6, so in a 5.6-only session they return a clear "could not reach" error.
 
 ### Topic docs — read before working in these areas
+
+> **CLAUDE-NOTE (2026-12-31, updated 2027-01-02): Fab library.** Use `fab_library` to find or install something the user owns on
+> Fab (UE 5.9). `docs/fab-library-access.md` has what Epic's `FabToolset` underneath can and cannot do, and the sign-in step.
 
 > **CLAUDE-NOTE (2026-08-04): LED wall background content.** If working on the 11Weeks project / Wonderwall LED stage backgrounds, read `docs/led-wall-background-content.md` first — it documents the stage pixel map, where the 21:9 / 4K background plates live, and how to import them (Virtual Textures, BC7, sharp-vs-standard model choice).
 

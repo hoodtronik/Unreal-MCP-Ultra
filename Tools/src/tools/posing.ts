@@ -22,7 +22,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const PY_DIR = resolve(HERE, "../../python");
 
 const libCache = new Map<string, string>();
-function pyLib(file: string): string {
+export function pyLib(file: string): string {
   let src = libCache.get(file);
   if (src === undefined) {
     src = readFileSync(resolve(PY_DIR, file), "utf-8");

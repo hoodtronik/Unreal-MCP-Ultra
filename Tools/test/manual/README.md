@@ -31,5 +31,11 @@ Expected: all checks pass. A failure on "mutating tool -> image auto-attached" m
 is not firing; a failure on "repeat with no visual change -> suppressed" means digest suppression
 has regressed.
 
+## `pack8-e2e.mjs`
+
+Jobs, stills, hands and timing (`python_job`, `view_stills`, `metahuman status`, `fab_library`, `level_timing`) against a
+throwaway editor: `UE_PORT=9848 node Tools/test/manual/pack8-e2e.mjs`. What needs more than an empty project is switched on by
+variables named at the top of the file and otherwise reported as skipped.
+
 `py-call.mjs` runs ONE function from `Tools/python/*.py` against the live editor through the same bridge the tools
 use (probe helper): `node Tools/test/manual/py-call.mjs "prop_state(P['s'],'Cup','Manny','hand_r',side='r')" '{"s":"/Game/X/SEQ"}' ue_posing.py,ue_props.py`

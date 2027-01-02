@@ -1,4 +1,4 @@
-import { inflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 
 // CLAUDE-NOTE (2026-10-22): a minimal PNG reader (8-bit greyscale / RGB / RGBA, non-interlaced - what Movie Render
 // Queue and viewport captures write) so render checks can measure pixels without adding an image dependency. Used to
@@ -114,4 +114,80 @@ export function sharpness(img: Image, region: Region = [0, 0, 1, 1]): number {
   let n = 0, s = 0;
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { s += Math.abs(4 * L(x, y) - L(x - 1, y) - L(x + 1, y) - L(x, y - 1) - L(x, y + 1)); n++; }
   return +(s / Math.max(1, n)).toFixed(3);
+}
+
+// CLAUDE-NOTE (2027-01-02): the writing half, for previews and contact sheets of stills that are too big to return whole.
+const CRC = new Uint32Array(256).map((_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function chunk(type: string, body: Buffer): Buffer {
+  const out = Buffer.alloc(12 + body.length);
+  out.writeUInt32BE(body.length, 0);
+  out.write(type, 4, "ascii");
+  body.copy(out, 8);
+  let c = 0xffffffff;
+  for (let i = 4; i < 8 + body.length; i++) c = CRC[(c ^ out[i]) & 255] ^ (c >>> 8);
+  out.writeUInt32BE((c ^ 0xffffffff) >>> 0, 8 + body.length);
+  return out;
+}
+
+export function encodePng(img: Image): Buffer {
+  const { width, height, channels, data } = img;
+  const stride = width * channels;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const at = y * (stride + 1);
+    raw[at] = 1; // filter "sub": each byte minus the same channel of the pixel before
+    for (let x = 0; x < stride; x++) raw[at + 1 + x] = data[y * stride + x] - (x >= channels ? data[y * stride + x - channels] : 0);
+  }
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head[8] = 8;
+  head[9] = [0, 0, 4, 2, 6][channels];
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level: 7 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/** Smaller copy as RGB, longest edge at most `maxEdge`. Never enlarges. */
+export function shrink(img: Image, maxEdge: number): Image {
+  const f = Math.max(1, Math.max(img.width, img.height) / maxEdge);
+  return resize(img, Math.max(1, Math.round(img.width / f)), Math.max(1, Math.round(img.height / f)));
+}
+
+/** Copy of the given size as RGB; each new pixel is the average of the old ones it covers. */
+export function resize(img: Image, width: number, height: number): Image {
+  const data = new Uint8Array(width * height * 3);
+  const g = img.channels >= 3 ? 1 : 0, b = img.channels >= 3 ? 2 : 0;
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.floor((y * img.height) / height), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * img.height) / height));
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.floor((x * img.width) / width), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * img.width) / width));
+      let s0 = 0, s1 = 0, s2 = 0;
+      for (let v = y0; v < y1; v++) {
+        for (let u = x0; u < x1; u++) {
+          const i = (v * img.width + u) * img.channels;
+          s0 += img.data[i]; s1 += img.data[i + g]; s2 += img.data[i + b];
+        }
+      }
+      const n = (y1 - y0) * (x1 - x0), o = (y * width + x) * 3;
+      data[o] = Math.round(s0 / n); data[o + 1] = Math.round(s1 / n); data[o + 2] = Math.round(s2 / n);
+    }
+  }
+  return { width, height, channels: 3, data };
+}
+
+/** RGB pictures side by side, left to right and top to bottom, on a dark ground. */
+export function contactSheet(pics: Image[], columns: number, gap = 6): Image {
+  const cw = Math.max(...pics.map((p) => p.width)), ch = Math.max(...pics.map((p) => p.height));
+  const cols = Math.min(columns, pics.length), rows = Math.ceil(pics.length / cols);
+  const width = cols * cw + (cols - 1) * gap, height = rows * ch + (rows - 1) * gap;
+  const data = new Uint8Array(width * height * 3).fill(24);
+  pics.forEach((p, k) => {
+    const ox = (k % cols) * (cw + gap), oy = Math.floor(k / cols) * (ch + gap);
+    for (let y = 0; y < p.height; y++) data.set(p.data.subarray(y * p.width * 3, (y + 1) * p.width * 3), ((oy + y) * width + ox) * 3);
+  });
+  return { width, height, channels: 3, data };
 }

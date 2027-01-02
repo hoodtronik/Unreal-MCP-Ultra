@@ -37,6 +37,25 @@ export function retargetVerdict(c: PoseResult): { ok: boolean; reasons: string[]
   return { ok: reasons.length === 0, reasons };
 }
 
+const MAX_PALM_DEG = 22, MAX_POINT_DEG = 15, MAX_CURL_DEG = 12;
+
+/** What is wrong with the hands, from hand_fidelity(); calibration is noted there. Exported for tests. */
+export function handReasons(h: PoseResult): string[] {
+  if (!h.ok) return [];
+  const bad: string[] = [];
+  if (h.palm > MAX_PALM_DEG || h.point > MAX_POINT_DEG) bad.push(`hands turned away from the source's (palm ${h.palm}, pointing ${h.point} deg)`);
+  if (h.curl > MAX_CURL_DEG) bad.push(`fingers bent differently (${h.curl} deg)`);
+  return bad;
+}
+
+interface PoseCheck { abs: number; feet: number; hands: number }
+
+/** Is the aligned retarget pose worth keeping? Exported for tests. */
+export function alignmentIsBetter(before: PoseCheck, after: PoseCheck): boolean {
+  const handsFixed = after.hands < before.hands - 5 && after.abs <= before.abs + 1;
+  return after.feet <= before.feet + 0.5 && after.hands <= before.hands + 3 && (after.abs < before.abs || handsFixed);
+}
+
 export function registerRetargetTools(server: McpServer): void {
   server.tool(
     "ikrig_create",
@@ -98,12 +117,14 @@ export function registerRetargetTools(server: McpServer): void {
 
   server.tool(
     "retarget_animations",
-    "Retarget animation clips through an IK Retargeter into a folder, then VERIFY each output from its animation " +
-      "data: per-limb motion error vs. the source (facing and A/T-pose reference differences removed) and rendered " +
-      "pelvis height relative to each skeleton's reference. ok only if mean motion error <= 6 deg and pelvis height " +
-      "within 5%. (UE's batch retarget writes to /Game root regardless of folder; outputs are moved to outFolder.)",
+    "Retarget animation clips, or a whole folder of them, through an IK Retargeter into a folder, then VERIFY each output " +
+      "from its animation data: per-limb motion error vs. the source (facing and A/T-pose reference differences removed), rendered " +
+      "pelvis height relative to each skeleton's reference, and the HANDS: where the palms face, where they point, how far the " +
+      "fingers bend. ok only if mean motion error <= 6 deg, pelvis height within 5% and the hands match. Hands that are off mean " +
+      "the retarget pose needs retarget_align_pose, or chains were not matched by exact name.",
     {
-      anims: z.array(z.string()).min(1).max(50),
+      anims: z.array(z.string()).min(1).max(200).optional().describe("Source clips. Or give folder."),
+      folder: z.string().optional().describe("Take every clip in this content folder that was made for sourceMesh's skeleton."),
       sourceMesh: z.string(),
       targetMesh: z.string(),
       retargeter: z.string(),
@@ -114,25 +135,46 @@ export function registerRetargetTools(server: McpServer): void {
     async (a) => {
       const err = await ensureUE();
       if (err) return text(err, true);
-      const r = await run("retarget(P['anims'], P['sm'], P['tm'], P['rtg'], P['out'], P['suffix'])",
-        { anims: a.anims, sm: a.sourceMesh, tm: a.targetMesh, rtg: a.retargeter, out: a.outFolder, suffix: a.suffix ?? "_RTG" });
-      if (!r.ok) return text(`Error: ${r.error}`, true);
-      const lines: string[] = [];
-      let bad = 0;
-      for (let i = 0; i < a.anims.length; i++) {
-        const out = r.outputs[i];
-        if (!out) { bad++; lines.push(`FAILED  ${a.anims[i]}: no output`); continue; }
-        const c = await run("compare(P['s'], P['t'], P['sm'], P['tm'], P['n'])",
-          { s: a.anims[i], t: out, sm: a.sourceMesh, tm: a.targetMesh, n: a.samples ?? 5 });
-        const v = retargetVerdict(c);
-        if (!v.ok) bad++;
-        // CLAUDE-NOTE: feet relative to the pelvis vs the height-scaled source - what leg IK goals fix (informational).
-        const f = await run("foot_fidelity(P['s'], P['t'], P['sm'], P['tm'])", { s: a.anims[i], t: out, sm: a.sourceMesh, tm: a.targetMesh });
-        lines.push(`${v.ok ? "ok" : "BAD"}  ${out}  motion err ${c.mean_motion_err_deg ?? "?"} deg (absolute ${c.mean_abs_angle_deg ?? "?"}), pelvis height diff ${c.pelvis_height_max_diff ?? "?"}` +
-          (f.ok ? `, feet ${f.foot_err_mean} cm mean / ${f.foot_err_max} max from the scaled source` : "") +
-          (v.reasons.length ? `  - ${v.reasons.join("; ")}` : ""));
+      let anims = a.anims ?? [];
+      if (a.folder) {
+        const f = await run("clips_in(P['folder'], P['sm'])", { folder: a.folder, sm: a.sourceMesh });
+        if (!f.ok) return text(`Error: ${f.error}`, true);
+        anims = [...anims, ...(f.clips as string[]).filter((c) => !anims.includes(c))];
+        if (!anims.length) return text(`Error: no clips for the skeleton of ${a.sourceMesh} in ${a.folder}${f.other_skeleton ? ` (${f.other_skeleton} for other skeletons)` : ""}.`, true);
       }
-      lines.unshift(`Retargeted ${r.outputs.length}/${a.anims.length} clip(s); ${a.anims.length - bad} verified.`);
+      if (!anims.length) return text("Error: give 'anims' or 'folder'.", true);
+      const lines: string[] = [];
+      let bad = 0, made = 0;
+      // CLAUDE-NOTE (2027-01-02): a few clips per request. One request may last 300 s, and a folder can hold hundreds.
+      for (let at = 0; at < anims.length; at += 10) {
+        const part = anims.slice(at, at + 10);
+        const r = await run("retarget(P['anims'], P['sm'], P['tm'], P['rtg'], P['out'], P['suffix'])",
+          { anims: part, sm: a.sourceMesh, tm: a.targetMesh, rtg: a.retargeter, out: a.outFolder, suffix: a.suffix ?? "_RTG" });
+        if (!r.ok) {
+          bad += part.length;
+          lines.push(...part.map((p) => `FAILED  ${p}: ${r.error}`));
+          continue;
+        }
+        const end = a.suffix ?? "_RTG";
+        for (const src of part) {
+          const out = (r.outputs as string[]).find((o) => o.endsWith(`/${src.split("/").pop()}${end}`));
+          if (!out) { bad++; lines.push(`FAILED  ${src}: no output`); continue; }
+          made++;
+          const pair = { s: src, t: out, sm: a.sourceMesh, tm: a.targetMesh, n: a.samples ?? 5 };
+          const c = await run("compare(P['s'], P['t'], P['sm'], P['tm'], P['n'])", pair);
+          const v = retargetVerdict(c);
+          // CLAUDE-NOTE: feet relative to the pelvis vs the height-scaled source - what leg IK goals fix (informational).
+          const f = await run("foot_fidelity(P['s'], P['t'], P['sm'], P['tm'])", pair);
+          const h = await run("hand_fidelity(P['s'], P['t'], P['sm'], P['tm'], P['n'])", pair);
+          const reasons = [...v.reasons, ...handReasons(h)];
+          if (reasons.length) bad++;
+          lines.push(`${reasons.length ? "BAD" : "ok"}  ${out}  motion err ${c.mean_motion_err_deg ?? "?"} deg (absolute ${c.mean_abs_angle_deg ?? "?"}), pelvis height diff ${c.pelvis_height_max_diff ?? "?"}` +
+            (f.ok ? `, feet ${f.foot_err_mean} cm mean / ${f.foot_err_max} max from the scaled source` : "") +
+            (h.ok ? `, hands: palm ${h.palm} / pointing ${h.point} / finger bend ${h.curl} deg` : "") +
+            (reasons.length ? `  - ${reasons.join("; ")}` : ""));
+        }
+      }
+      lines.unshift(`Retargeted ${made}/${anims.length} clip(s); ${anims.length - bad} verified.`);
       const ik = await run("ik_status(P['rtg'])", { rtg: a.retargeter });
       if (ik.ok) lines.splice(1, 0, ik.ik_active
         ? `Leg/arm IK active: goals ${ik.goals.join(", ")} on chains ${ik.ik_chains.join(", ")}.`
@@ -145,7 +187,8 @@ export function registerRetargetTools(server: McpServer): void {
     "retarget_align_pose",
     "Fix A-pose vs T-pose (and other rest-pose) differences: make an auto-aligned RETARGET POSE on the target (or " +
       "source) of an IK Retargeter, then A/B it on a check clip - retarget before and after, compare absolute limb " +
-      "angles and feet vs the source - and keep it only if it measures better (else the previous pose is restored).",
+      "angles, feet and hands vs the source - and keep it only if it measures better (else the previous pose is restored). " +
+      "bones 'limbs' leaves the back alone, which MetaHumans want.",
     {
       retargeter: z.string(),
       checkAnim: z.string().describe("Source clip used for the A/B check (e.g. a walk)."),
@@ -154,6 +197,7 @@ export function registerRetargetTools(server: McpServer): void {
       side: z.enum(["target", "source"]).optional().describe("Which side's pose to align (default target)."),
       name: z.string().optional().describe("Retarget pose name (default 'MCP Aligned'; reset and re-aligned if it exists)."),
       method: z.enum(["chain_to_chain", "mesh_to_mesh"]).optional(),
+      bones: z.enum(["all", "limbs"]).optional().describe("'limbs' = arms, legs and fingers only. 'all' (default) also lines up the spine, which bends a character whose back is shaped differently."),
     },
     async (a) => {
       const err = await ensureUE();
@@ -167,22 +211,24 @@ export function registerRetargetTools(server: McpServer): void {
         const out = r.outputs[0] as string;
         const c = await run("compare(P['s'], P['t'], P['sm'], P['tm'], 5)", { s: a.checkAnim, t: out, sm: a.sourceMesh, tm: a.targetMesh });
         const f = await run("foot_fidelity(P['s'], P['t'], P['sm'], P['tm'])", { s: a.checkAnim, t: out, sm: a.sourceMesh, tm: a.targetMesh });
-        return { ok: c.ok && f.ok, error: c.error ?? f.error, out, abs: c.mean_abs_angle_deg as number, absBy: c.abs_angle_deg, feet: f.foot_err_mean as number };
+        const h = await run("hand_fidelity(P['s'], P['t'], P['sm'], P['tm'])", { s: a.checkAnim, t: out, sm: a.sourceMesh, tm: a.targetMesh });
+        return { ok: c.ok && f.ok, error: c.error ?? f.error, out, abs: c.mean_abs_angle_deg as number, absBy: c.abs_angle_deg, feet: f.foot_err_mean as number, hands: h.ok ? Math.max(h.palm, h.point) : 0 };
       };
       const before = await measure("_Before");
       if (!before.ok) return text(`Error measuring the current pose: ${before.error}`, true);
-      const al = await run("align_retarget_pose(P['rtg'], P['side'], P['name'], P['m'])",
-        { rtg: a.retargeter, side, name: a.name ?? "MCP Aligned", m: a.method ?? "chain_to_chain" });
+      const al = await run("align_retarget_pose(P['rtg'], P['side'], P['name'], P['m'], P['bones'], P['mesh'])",
+        { rtg: a.retargeter, side, name: a.name ?? "MCP Aligned", m: a.method ?? "chain_to_chain", bones: a.bones ?? "all", mesh: side === "target" ? a.targetMesh : a.sourceMesh });
       if (!al.ok) return text(`Error: ${al.error}`, true);
       const after = await measure("_After");
       await run("delete_assets(P['p'])", { p: [before.out, after.out].filter(Boolean) });
       if (!after.ok) return text(`Error measuring the aligned pose: ${after.error}`, true);
-      const better = after.abs < before.abs && after.feet <= before.feet + 0.5;
+      const better = alignmentIsBetter(before as PoseCheck, after as PoseCheck);
       const lines = [
-        `Before ('${al.previous}'): absolute limb angle ${before.abs} deg, feet ${before.feet} cm.`,
-        `After  ('${al.current}', ${a.method ?? "chain_to_chain"}): absolute limb angle ${after.abs} deg, feet ${after.feet} cm.`,
+        `Before ('${al.previous}'): absolute limb angle ${before.abs} deg, feet ${before.feet} cm, hands ${before.hands} deg.`,
+        `After  ('${al.current}', ${a.method ?? "chain_to_chain"}, ${a.bones ?? "all"}): absolute limb angle ${after.abs} deg, feet ${after.feet} cm, hands ${after.hands} deg.`,
         `Per limb after: ${JSON.stringify(after.absBy)}.`,
       ];
+      if (better && al.spine_bent_deg > 8) lines.push(`<- The spine itself is bent by ${al.spine_bent_deg} deg to copy the other skeleton's back. Look at it from the side; bones='limbs' avoids this.`);
       if (better) {
         lines.push(`Kept '${al.current}' as the current ${side} retarget pose.`);
         return text(lines.join("\n"));

@@ -23,6 +23,9 @@ are those of the first measurement and were not recomputed.
 **Update, pack 7 (413 tools):** the rows marked *pack 7* (curve tables, morph targets, Sequencer event keys, media),
 plus `upgrade_check`, which Epic does not have: a 5.6 -> 5.8 readiness check that reads a closed project from disk.
 
+**Update, pack 8 (418 tools):** the rows marked *pack 8* (frame timing, Fab), plus three Epic does not have: `view_stills` (many checked
+stills of a level in one call), `python_job` (scripts that outlive one request) and `metahuman` (rig, textures and build for a whole folder).
+
 ## Summary
 
 | Verdict | Toolsets | Epic tools in them |
@@ -72,7 +75,7 @@ On UE 5.8 and later, everything in the Partly and Missing rows is still reachabl
 | PrimitiveToolset (4) | `add_component`, `spawn_actor` | One-call cube, sphere, cylinder, cone |
 | GASToolsets: GameplayAbility (1), AttributeSet (2) | `gameplay_effect` | *Pack 6:* `gameplay_ability` (tags, cost, cooldown, policies). Attribute sets are listed by `gameplay_effect action=list`; making them is C++ |
 | InputToolset (2) | `input_setup` (actions and mapping contexts) | *Pack 5:* `pie_input` |
-| PerfToolset: Stats (4), CsvProfiler (5), GpuProfiler (1) | `perf_capture`, `get_frame_timing` | Reading CSV profiler files, per-pass GPU profile |
+| PerfToolset: Stats (4), CsvProfiler (5), GpuProfiler (1) | `perf_capture`, `get_frame_timing` | *Pack 8:* `level_timing` (saved level as a game, both eyes, medians per GPU pass from the CSV profiler) |
 | SlateInspectorToolset (30), WidgetFinderSubsystem (8) | `ui_find`, `ui_click`, `ui_set_text` | The full editor UI tree and its properties |
 | WidgetStaticAnalysisToolset (5) | `widget_preview` flags overflow | The other static checks |
 | SequencerDirectorToolset (4) | `seq_tracks` | *Pack 7:* `seq_events` (event keys calling a function on a bound actor, director compiled). Conditions remain |
@@ -101,7 +104,7 @@ On UE 5.8 and later, everything in the Partly and Missing rows is still reachabl
 | ConversationTools (7), WorldConditionTools (2) | Read dialogue graphs and world conditions | Unlikely |
 | CheatsToolset (2) | Run cheat commands during play | Unlikely (`exec_command` does most of it) |
 | TemplateSequenceEditorSubsystem (2) | Template sequences | Unlikely |
-| FabToolset (6) | Search Fab and install bought assets | No: needs the user's Fab sign-in |
+| FabToolset (6) | Search Fab and install bought assets | Not rebuilt: *pack 8:* `fab_library` drives it, picks the install option and reports when the files have arrived |
 
 ## Not needed
 
