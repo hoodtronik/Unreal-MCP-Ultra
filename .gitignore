@@ -2,6 +2,8 @@
 Binaries/
 Intermediate/
 
+__pycache__/
+
 # TypeScript
 Tools/node_modules/
 Tools/dist/

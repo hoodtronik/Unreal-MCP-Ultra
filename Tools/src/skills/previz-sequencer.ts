@@ -26,7 +26,7 @@ Every tool below sets its result from a MEASURED readback (bones, renders, files
 - Anim Blueprints / blending: anim_bp_check · anim_bp_drive · add_anim_node · anim_node_measure · anim_transition_rule ·
   create_blend_space · blend_space_check · aim_offset_check · anim_montage · anim_dynamic_montage · set_blend_profile ·
   create_mirror_table · pose_search_build · rt_live
-- Retarget / IK: ikrig_create · retarget_setup · retarget_align_pose · retarget_animations
+- Retarget / IK: ikrig_create · retarget_setup · retarget_align_pose (MetaHuman target: bones "limbs") · retarget_animations (clips or a whole folder; also checks the hands)
 - Sequencer: seq_bind · seq_tracks (fade, marks, mute/lock, material keys) · seq_property · seq_curve ·
   seq_subsequence · seq_master (shots track + audio) · seq_light
 - Camera / shot: shot_camera · shot_camera_follow · shot_rig (dolly/crane) · shot_camera_shake · shot_frame_check ·

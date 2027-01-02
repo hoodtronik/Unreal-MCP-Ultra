@@ -80,7 +80,12 @@ async function callTop(name: string, args: unknown): Promise<{ text: string; isE
   }
 }
 
-function unreachable(e: unknown): string {
+/** Call one tool of one of Epic's toolsets; used by tools here that build on them (fab_library). */
+export function callEpic(toolset: string, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
+  return callTop("call_tool", { toolset_name: toolset, tool_name: tool, arguments: args });
+}
+
+export function unreachable(e: unknown): string {
   return (
     `Error: could not reach Epic's MCP server at ${EPIC_URL} (${(e as Error).message}). ` +
     "It needs a UE 5.8+ editor with the ModelContextProtocol plugin enabled and bAutoStartServer=True " +
@@ -186,7 +191,7 @@ export function registerEpicBridgeTools(server: McpServer): void {
     },
     async ({ toolset, tool, arguments: args }) => {
       try {
-        const r = await callTop("call_tool", { toolset_name: toolset, tool_name: tool, arguments: args ?? {} });
+        const r = await callEpic(toolset, tool, args ?? {});
         if (r.isError) return text(`Error: ${r.text}`);
         const out = r.text.length > 20000 ? r.text.slice(0, 20000) + `\n... [truncated ${r.text.length - 20000} chars]` : r.text;
         return text(out || "(no output)");
