@@ -164,7 +164,17 @@ def retarget_pose_state(retargeter, side="target"):
     return {"ok": True, "current": str(c.get_current_retarget_pose_name(sd)), "poses": [str(x) for x in c.get_retarget_poses(sd)]}
 
 
-def align_retarget_pose(retargeter, side="target", name="MCP Aligned", method="chain_to_chain"):
+# CLAUDE-NOTE (2027-01-02, UE 5.9 live, Mixamo -> MetaHuman): aligning ALL bones also lines up the back, and it bent the
+# MetaHuman's own spine 16 degrees at the waist to copy Mixamo's straight one. These are the bones worth lining up.
+_LIMB = re.compile(r"^((upperarm|lowerarm|thigh|calf|(thumb|index|middle|ring|pinky)_0[1-3])_[lr]"
+                   r"|(left|right)(arm|forearm|upleg|leg|hand(thumb|index|middle|ring|pinky)[1-3]))$")
+
+
+def limb_bones(mesh):
+    return [b for b in bone_names(mesh) if _LIMB.match(stem(b))]
+
+
+def align_retarget_pose(retargeter, side="target", name="MCP Aligned", method="chain_to_chain", bones="all", mesh=None):
     c = RTC.get_controller(_load(retargeter, unreal.IKRetargeter))
     sd = S.TARGET if side == "target" else S.SOURCE
     prev = str(c.get_current_retarget_pose_name(sd))
@@ -176,9 +186,17 @@ def align_retarget_pose(retargeter, side="target", name="MCP Aligned", method="c
         name = str(c.create_retarget_pose(name, sd))
     m = {"chain_to_chain": unreal.RetargetAutoAlignMethod.CHAIN_TO_CHAIN,
          "mesh_to_mesh": unreal.RetargetAutoAlignMethod.MESH_TO_MESH}[method]
-    c.auto_align_all_bones(sd, m)
+    if bones == "limbs":
+        limbs = limb_bones(_load(mesh, unreal.SkeletalMesh))
+        if not limbs:
+            raise ValueError("no arm, leg or finger bones recognised on " + mesh)
+        c.auto_align_bones(limbs, m, sd)
+    else:
+        c.auto_align_all_bones(sd, m)
     EAL.save_asset(retargeter)
-    return {"ok": True, "previous": prev, "current": str(c.get_current_retarget_pose_name(sd))}
+    back = [b for b in bone_names(c.get_preview_mesh(sd)) if stem(b).startswith("spine")] if c.get_preview_mesh(sd) else []
+    bent = [2 * math.degrees(math.acos(min(1.0, abs(c.get_rotation_offset_for_retarget_pose_bone(b, sd).w)))) for b in back]
+    return {"ok": True, "previous": prev, "current": str(c.get_current_retarget_pose_name(sd)), "spine_bent_deg": round(max(bent, default=0.0), 1)}
 
 
 def set_retarget_pose(retargeter, side, name):
@@ -233,11 +251,38 @@ def _compensate_root_scale(c, rs):
     return {"root_scale": rs, "pelvis_scale": None, "warning": "no Pelvis Motion op to compensate"}
 
 
+def clips_in(folder, mesh, recursive=False):
+    """The animation clips of a folder that were made for this mesh's skeleton."""
+    if not EAL.does_directory_exist(folder):
+        return {"ok": False, "error": "no such folder: " + folder}
+    skel = _load(mesh, unreal.SkeletalMesh).get_editor_property("skeleton")
+    found = unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path(folder, recursive)
+    clips = sorted(str(d.package_name) for d in found if str(d.asset_class_path.asset_name) == "AnimSequence")
+    mine = [p for p in clips if unreal.load_asset(p).get_editor_property("skeleton") == skel]
+    return {"ok": True, "clips": mine, "other_skeleton": len(clips) - len(mine)}
+
+
+def _in_place(datas, source_mesh, target_mesh, retargeter, out_folder, suffix):
+    """UE 5.8+. CLAUDE-NOTE (2027-01-02, UE 5.9 live): this one writes where it is told and over what is there. The old
+    way below (write to /Game, delete the old clip, rename) lost every clip that was still open in memory."""
+    q = unreal.IKRetargetBatchOperationInputs()
+    q.assets_to_retarget, q.suffix, q.target_path = datas, suffix, out_folder.rstrip("/")
+    q.source_mesh, q.target_mesh = _load(source_mesh, unreal.SkeletalMesh), _load(target_mesh, unreal.SkeletalMesh)
+    q.ik_retarget_asset = _load(retargeter, unreal.IKRetargeter)
+    q.include_referenced_assets, q.overwrite_existing_files = False, True
+    made = [str(d.package_name) for d in unreal.IKRetargetBatchOperation.run_batch_retarget(q)]
+    for p in made:
+        EAL.save_asset(p, False)
+    return {"ok": bool(made), "outputs": made, "error": None if made else "run_batch_retarget returned nothing"}
+
+
 def retarget(anims, source_mesh, target_mesh, retargeter, out_folder, suffix="_RTG"):
     datas = []
     for p in anims:
         _load(p, unreal.AnimationAsset)
         datas.append(EAL.find_asset_data(p))
+    if hasattr(unreal, "IKRetargetBatchOperationInputs"):
+        return _in_place(datas, source_mesh, target_mesh, retargeter, out_folder, suffix)
     out = unreal.IKRetargetBatchOperation.duplicate_and_retarget(
         datas, _load(source_mesh, unreal.SkeletalMesh), _load(target_mesh, unreal.SkeletalMesh),
         _load(retargeter, unreal.IKRetargeter), "", "", "", suffix, False)
@@ -392,6 +437,72 @@ def foot_fidelity(source_anim, target_anim, source_mesh, target_mesh, fps=30):
     return {"ok": True, "bones": feet, "frames": n + 1, "height_ratio": round(h, 4), "foot_err_mean": round(sum(errs) / len(errs), 2),
             "foot_err_p90": round(errs[int(0.9 * (len(errs) - 1))], 2), "foot_err_max": round(errs[-1], 2),
             "floor_source_scaled": round(smin, 2), "floor_target": round(tmin, 2)}
+
+
+FINGERS = ("index", "middle", "ring", "pinky")
+
+
+def _hand_bones(names, side):
+    """Wrist and the three joints of four fingers, in Epic's (index_01_l) or Mixamo's (LeftHandIndex1) naming."""
+    st = {}
+    for b in names:
+        st.setdefault(stem(b), b)
+    word = "left" if side == "l" else "right"
+    out = {"wrist": st.get("hand_" + side) or st.get(word + "hand")}
+    for f in FINGERS:
+        for i in (1, 2, 3):
+            out["%s%d" % (f, i)] = st.get("%s_%02d_%s" % (f, i, side)) or st.get("%shand%s%d" % (word, f, i))
+    return out if all(out.values()) else None
+
+
+def _palm(p, yaw):
+    """Which way the palm faces and which way the hand points, with the character's own facing taken out."""
+    along, across = p["middle1"] - p["wrist"], p["index1"] - p["pinky1"]
+    o = unreal.Vector(0, 0, 0)
+    return _dir(o, along.cross(across), yaw), _dir(o, along, yaw)
+
+
+def _curl(p, f):
+    """How far a finger is bent: at the knuckle plus at the middle joint."""
+    a, b, c = p[f + "1"] - p["wrist"], p[f + "2"] - p[f + "1"], p[f + "3"] - p[f + "2"]
+    u = lambda v: tuple(x / (v.length() or 1.0) for x in (v.x, v.y, v.z))
+    return _ang(u(a), u(b)) + _ang(u(b), u(c))
+
+
+def hand_fidelity(source_anim, target_anim, source_mesh, target_mesh, samples=5):
+    """Do the hands do what the source's hands do? palm = angle between the two palms' directions, point = between the
+    directions the hands point, curl = difference in how far the fingers are bent (the smaller of absolute and since the
+    reference pose, whose fingers differ between skeletons).
+    CLAUDE-NOTE (2027-01-02, calibrated live, Mixamo -> MetaHuman, 4 clips each): compare() sees the arm only as a line from
+    shoulder to wrist, so it called all of these equally good (0.3 to 1.1 deg):
+      limbs aligned, chains matched exactly       palm 14, point 3, curl 4-7    hands right
+      no aligned pose                             palm 58, point 58, curl 7-18  hands bent at the wrist
+      chains matched fuzzily                      palm 31-137, point 28-139     hands folded up
+    (fuzzy matching also gives each finger's curl to the bones inside the palm)."""
+    sa, ta = _load(source_anim, unreal.AnimSequence), _load(target_anim, unreal.AnimSequence)
+    sn, tn = bone_names(_load(source_mesh, unreal.SkeletalMesh)), bone_names(_load(target_mesh, unreal.SkeletalMesh))
+    sr, tr = _role_map(sn), _role_map(tn)
+    length = min(sa.get_play_length(), ta.get_play_length())
+    s0, t0 = _pose(sa, 0.0), _pose(ta, 0.0)
+    syaw, tyaw = _yaw(_pts(s0, sr, ref=True)), _yaw(_pts(t0, tr, ref=True))
+    out = {}
+    for side in "lr":
+        sb, tb = _hand_bones(sn, side), _hand_bones(tn, side)
+        if not sb or not tb:
+            return {"ok": False, "error": "no finger bones to compare"}
+        sref, tref = _pts(s0, sb, ref=True), _pts(t0, tb, ref=True)
+        palm, point, curl = [], [], []
+        for i in range(int(samples)):
+            t = length * (i + 0.5) / samples
+            sp, tp = _pts(_pose(sa, t), sb), _pts(_pose(ta, t), tb)
+            (sn_, sd_), (tn_, td_) = _palm(sp, syaw), _palm(tp, tyaw)
+            palm.append(_ang(sn_, tn_))
+            point.append(_ang(sd_, td_))
+            for f in FINGERS:
+                a, b = _curl(sp, f), _curl(tp, f)
+                curl.append(min(abs(a - b), abs((a - _curl(sref, f)) - (b - _curl(tref, f)))))
+        out[side] = {"palm": round(sum(palm) / len(palm), 1), "point": round(sum(point) / len(point), 1), "curl": round(sum(curl) / len(curl), 1)}
+    return {"ok": True, **{k: max(out["l"][k], out["r"][k]) for k in ("palm", "point", "curl")}, "sides": out}
 
 
 # ------------------------------------------------------------------ pose assets
